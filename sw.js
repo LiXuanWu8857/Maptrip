@@ -1,4 +1,4 @@
-// Service Worker v1.1.470
+// Service Worker v1.1.471
 // 職責：
 // 1. 導覽（index.html）：網路優先（no-store，永遠拿最新版），但「4 秒沒回應或離線」
 //    → 改用上次成功的快取副本。修正：過隧道/地下室時 WKWebView 行程被砍後重載，
@@ -7,7 +7,7 @@
 //    快取優先。重載/離線時不必重抓，恢復速度大幅加快。
 // 3. 其他請求（Google 圖磚、向量圖磚、Firebase…）一律不攔截，照常走網路。
 // 快取名稱帶版本號：升版啟用新 SW 時自動刪除舊版快取。
-var VER = 'v1.1.470';
+var VER = 'v1.1.471';
 var CORE = 'mt-core-' + VER;      // index.html 離線後備
 var ASSETS = 'mt-assets-' + VER;  // 版本化資源 + 函式庫
 var INDEX_KEY = self.registration.scope + '__index__';
@@ -25,12 +25,33 @@ self.addEventListener('activate', function (e) {
 // 鎖定版本的第三方函式庫／向量地圖靜態資源（URL 內含版本，內容不變 → 可安心快取優先）。
 // 注意排除 openfreemap 的向量「圖磚」資料（/planet 路徑，量大且會輪替）。
 function isLib(u) {
+  // Firebase SDK（gstatic）：版本固定在 URL，內容不變 → 快取優先，離線也載得進來
+  if (u.hostname === 'www.gstatic.com' && /^\/firebasejs\//.test(u.pathname)) return true;
   if (/(^|\.)(unpkg\.com|cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com)$/.test(u.hostname) &&
       /(leaflet|maplibre)/.test(u.pathname)) return true;
   if (u.hostname === 'tiles.openfreemap.org' &&
       /^\/(styles|sprites|fonts)\//.test(u.pathname)) return true;
   return false;
 }
+
+// 網頁端 boot 成功後，把「這次實際載入的資源」整批交來快取（app.js precacheLoadedAssets 發送）。
+// 用 no-cors 連跨網域（Firebase/CDN）的 opaque 回應也能存起來離線重用；已快取者跳過。
+// 目的：一次 online 載入後，整個 App（含 Firebase、地圖函式庫）在離線時完整可用，
+// 且不受「改版後 index 指向新 ?v= 資源、但該資源沒被快取」影響（杜絕離線破圖）。
+self.addEventListener('message', function (e) {
+  var d = e.data || {};
+  if (!d || d.type !== 'mt-cache' || !Array.isArray(d.urls)) return;
+  e.waitUntil((async function () {
+    var cache = await caches.open(ASSETS);
+    await Promise.all(d.urls.slice(0, 80).map(async function (u) {
+      try {
+        if (await cache.match(u)) return;
+        var r = await fetch(u, { mode: 'no-cors' });
+        if (r && (r.ok || r.type === 'opaque')) await cache.put(u, r.clone());
+      } catch (_) {}
+    }));
+  })());
+});
 
 self.addEventListener('fetch', function (e) {
   var u;

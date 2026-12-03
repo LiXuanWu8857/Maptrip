@@ -1,6 +1,6 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.470**（2026-11-28）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.471**（2026-12-03）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
@@ -587,6 +587,15 @@
 - `sw.js`：導覽網路優先（no-store）＋4 秒逾時/離線退快取（隧道白屏救星）；
   自家 ?v= 資源與鎖定版本函式庫（leaflet/maplibre/openfreemap styles|sprites|fonts）快取優先；
   Google 圖磚與向量圖磚不攔截；快取名帶版本、activate 汰舊
+- **離線開啟 Phase 1（v1.1.471，網頁端止血；根治在 Phase 2 原生）**：使用者要「沒網路也能開、連網補紀錄」。
+  **根因**＝App 遠端載入（`server.url`）→ **冷開機+完全沒網路**時 WKWebView 連不到遠端主頁、SW 來不及接手第一個導覽 → 白畫面；
+  這是「遠端載入」架構的先天限制，**純網頁端無法 100% 解**（已向使用者說明、採兩段式）。Phase 1 做了三件（讓「開得起來的離線情境」完整可用＋離線寫入會自動補）：
+  ①`sw.js isLib` 加 **Firebase SDK（`www.gstatic.com/firebasejs/`）** 快取優先（原本沒快取 → 離線載不進；sync.js 本就防呆 `typeof firebase==='undefined'` 不會白畫面，但快取後離線 Firebase 完整可用）；
+  ②`sw.js` 新增 `message` 處理 `{type:'mt-cache',urls}`（no-cors、cap 80、已快取跳過）→ `app.js precacheLoadedAssets()`（SW register 後、`controllerchange` 或延遲 2s）把 `performance.getEntriesByType('resource')` 裡的自家 ?v= 資源＋Firebase/地圖函式庫整批送去快取 ＝ **一次 online 載入後，當前版本全資源離線完整**（杜絕改版後 index 指向新 ?v= 但資源沒快取的破圖）；
+  ③`sync.js` init `db.enablePersistence({synchronizeTabs:false}).catch()`＝Firestore 離線佇列（離線寫入排隊、連網自動補送；與既有「localStorage 備援＋開機合併」並存）。
+  **資料面**：離線紀錄本就先存本機 TripStore（同 origin）＋localStorage 備份，sync onAuth/syncDays 連網自動推雲 → 只要 App 開得起來就會補上，不能換 origin（否則變孤島）。
+  測試 `swoffline.js` 6 項（真實 sw.js：SW 接管、mt-cache 存入、離線取快取資源 200、**離線冷開新頁導覽 serve 到 index＝非白畫面**、未快取資源離線失敗對照）全過零 pageerror。
+  **Phase 2 待辦（根治，需接 Xcode）**：改「機身本地載入（固定 origin `capacitor://localhost`）＋背景 OTA 自我更新」—— 平常載入機身副本（離線一定開、資料一條龍），背景抓 gh-pages 最新版下次開機換上（保留免重打包）。需把完整 App 打包進 `www/`（目前只是轉圈 stub）＋原生 WKWebView 載入本地＋更新器。
 - `js/gl-compat.js` GL 全路徑保險：maplibregl 缺失→默默 return（index 驗 `MAPTRIP_GL`
   未設就走標準）；WebGL 探測失敗→return；Map 建構 throw→記 jsfail＋safeReload；
   webglcontextlost 5 秒未復原→safeReload；3D 建築（fill-extrusion）隱藏省記憶體；

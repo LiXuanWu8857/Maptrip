@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.470';
+const APP_VERSION  = '1.1.471';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -2536,10 +2536,32 @@ function boot() {
       setTimeout(() => toast(msg), 2000);
     }
   } catch (_) {}
+  // boot 成功後，收集「這次實際載入的資源」交給 SW 整批快取，確保離線（開得起來時）
+  // 整個 App（含 Firebase、地圖函式庫）完整可用，且不受改版資源對不上影響。
+  // 只收自家版本化資源（?v=）與 Firebase/地圖函式庫；Google 圖磚等不收（量大、離線本就無法顯示）。
+  function precacheLoadedAssets() {
+    try {
+      const send = () => {
+        try {
+          const ctrl = navigator.serviceWorker.controller;
+          if (!ctrl) return;
+          const urls = performance.getEntriesByType('resource').map(e => e.name).filter(u => {
+            if (u.indexOf(location.origin) === 0) return u.indexOf('v=') >= 0;
+            return /^https:\/\/www\.gstatic\.com\/firebasejs\//.test(u) || /(leaflet|maplibre)/.test(u);
+          });
+          if (urls.length) ctrl.postMessage({ type: 'mt-cache', urls });
+        } catch (_) {}
+      };
+      // controller 可能首次註冊後才接管 → 等它接管再送；已接管則延遲送（讓 Firebase/地圖晚到的資源也收進去）
+      if (navigator.serviceWorker.controller) setTimeout(send, 2000);
+      navigator.serviceWorker.addEventListener('controllerchange', () => setTimeout(send, 800));
+    } catch (_) {}
+  }
   // Service Worker：攔截導覽請求，以 no-store 取得最新 index.html，
   // 永久解決 WKWebView 的 HTML 快取問題。註冊後「不」主動跳轉，避免脫離原生環境。
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
+    precacheLoadedAssets();   // boot 成功後，把這次載入的資源整批交給 SW 快取（離線完整可用）
   }
   // 冷啟動（navigate）時，重置診斷旗標，避免殘留 localStorage 讓面板意外出現
   try {

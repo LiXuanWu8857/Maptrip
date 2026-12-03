@@ -25,6 +25,9 @@
       firebase.initializeApp(cfg);
       auth = firebase.auth();
       db = firebase.firestore();
+      // 離線佇列：離線時的讀取走本地快取、寫入自動排隊，連網後 Firestore 自己補送。
+      // 失敗（多分頁/環境不支援）就安靜略過，不影響既有「localStorage 備援＋開機合併」路徑。
+      try { db.enablePersistence({ synchronizeTabs: false }).catch(() => {}); } catch (_) {}
       ready = true;
       // 持久化登入狀態（即使關 App 也保持登入）
       auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
