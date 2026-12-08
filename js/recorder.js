@@ -322,7 +322,7 @@
       }
     } catch (_) {}
 
-    const road = await snapToRoads(trip.coords);
+    const road = await snapToRoads(trip.coords, trip);
     if (road) {
       // 以 id 重新定位目前清單中的那筆（可能已被同步刷新換新）
       mem = ctx.getTodayTrips().find(t => t.id === trip.id) || trip;
@@ -447,7 +447,7 @@
 
   // 背景結束：直接貼合道路並存檔（金額 0），不需 UI
   async function saveTripBackground(trip) {
-    trip.roadCoords = await snapToRoads(trip.coords);
+    trip.roadCoords = await snapToRoads(trip.coords, trip);
     saveTripFinal(trip);
     toast('✓ 行程已結束，金額可稍後在清單補填');
   }

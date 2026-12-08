@@ -78,8 +78,46 @@
     } catch (_) { return true; }
   }
 
-  async function snapToRoads(coords) {
+  // 慢速趟＝走路／登山（v1.1.472，使用者實例：12/3 瑞岩溪步道 4.9km/約 3 小時被貼到旁邊車道）。
+  // OSRM 公開伺服器只有 driving（汽車）模式、不認得步道 → 慢速趟一律不貼路，保留清理過的原始軌跡。
+  // 判準＝平均速度（總長／頭尾時間）< SLOW_KMH，且至少 MIN_SLOW_MS 長（太短的趟時間不準、不判）。
+  // 計程車塞車平均也很少低於 6 km/h；就算誤判，後果只是顯示原始 GPS 軌跡（不會生出假路線）。
+  var SLOW_KMH = 6, MIN_SLOW_MS = 5 * 60000;
+  // meta＝{startTime,endTime}（可省略）：非今日的趟存檔時每點時間戳被丟掉，改用行程頭尾時間。
+  function isSlowTrip(coords, meta) {
+    function ok(x) { return typeof x === 'number' && isFinite(x); }
+    try {
+      if (!coords || coords.length < 2) return false;
+      var a = coords[0].t, b = coords[coords.length - 1].t;
+      if (!ok(a) || !ok(b)) { a = meta && meta.startTime; b = meta && meta.endTime; }
+      if (!ok(a) || !ok(b)) return false;
+      var ms = b - a;
+      if (ms < MIN_SLOW_MS) return false;
+      var kmh = (calcTotalDist(coords) / 1000) / (ms / 3600000);
+      return kmh < SLOW_KMH;
+    } catch (_) { return false; }
+  }
+
+  // 貼路結果「太短」＝只貼到一部分（/match 把貼不上的點丟掉、只回貼得上的那段；
+  // 例：步道與車道只有一段靠近）→ 棄用。原本只擋「太長」。
+  // 門檻保守：短於原始 50% 且少了 500m 以上才擋（原始 GPS 有抖動，貼路後略短是正常的）。
+  function snapCovers(result, coords) {
+    try {
+      var raw = calcTotalDist(coords), got = calcTotalDist(result);
+      return !(got < raw * 0.5 && raw - got > 500);
+    } catch (_) { return true; }
+  }
+
+  function snapOk(out, coords, ratio, slack) {
+    if (!snapSane(out, coords, ratio, slack)) { global._snapErr = '貼路繞遠(棄用)'; return false; }
+    if (!snapNear(out, coords)) { global._snapErr = '貼路偏離軌跡(棄用)'; return false; }
+    if (!snapCovers(out, coords)) { global._snapErr = '貼路太短(棄用)'; return false; }
+    global._snapErr = null; return true;
+  }
+
+  async function snapToRoads(coords, meta) {
     if (coords.length < 2) return null;
+    if (isSlowTrip(coords, meta)) { global._snapErr = '慢速(步行)不貼路'; return null; }
     coords = global.MaptripGeoClean.cleanTrace(coords);   // 飄移群不進貼路（否則被當必經點繞路、產生假路線）
 
     // OSRM 公開伺服器點數上限「會變」→ 被嫌太大就自動縮小取樣數再試。
@@ -116,8 +154,7 @@
             var out = data.matchings.reduce(function (acc, m) {
               return acc.concat(m.geometry.coordinates.map(function (p) { return { lat: p[1], lng: p[0] }; }));
             }, []);
-            if (snapSane(out, coords) && snapNear(out, coords)) { global._snapErr = null; return out; }
-            global._snapErr = snapSane(out, coords) ? '貼路偏離軌跡(棄用)' : '貼路繞遠(棄用)';
+            if (snapOk(out, coords)) return out;
             continue;
           }
           global._snapErr = data.code || 'NoMatch';
@@ -139,8 +176,7 @@
         var data2 = await res2.json();
         if (data2.code === 'Ok' && data2.routes && data2.routes.length) {
           var out2 = data2.routes[0].geometry.coordinates.map(function (p) { return { lat: p[1], lng: p[0] }; });
-          if (snapSane(out2, coords, 1.2, 200) && snapNear(out2, coords)) { global._snapErr = null; return out2; }
-          global._snapErr = snapSane(out2, coords, 1.2, 200) ? '貼路偏離軌跡(棄用)' : '貼路繞遠(棄用)';
+          if (snapOk(out2, coords, 1.2, 200)) return out2;
         }
       }
     } catch (_) {}
@@ -152,6 +188,8 @@
     sampleTrack: sampleTrack,
     snapSane: snapSane,
     snapNear: snapNear,
+    snapCovers: snapCovers,
+    isSlowTrip: isSlowTrip,
     calcTotalDist: calcTotalDist
   };
 

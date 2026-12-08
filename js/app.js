@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.471';
+const APP_VERSION  = '1.1.472';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -693,7 +693,7 @@ function saveTripFinal(trip) {
 // 呼叫端（snapToRoads / retrySnapBacklog / finalize 等）不需改動。
 function _cleanTrace(coords) { return MaptripGeoClean.cleanTrace(coords); }
 
-async function snapToRoads(coords) { return MaptripSnap.snapToRoads(coords); }
+async function snapToRoads(coords, meta) { return MaptripSnap.snapToRoads(coords, meta); }
 
 // 即時路線貼合：行程進行中定期更新地圖折線為道路路徑
 async function snapLiveRoute() {
@@ -2112,7 +2112,7 @@ async function retrySnapBacklog(maxTrips = 5) {
       const cur = loadTrips();  // 重讀避免蓋掉期間變動
       const trip = (cur[j.day] || []).find(t => t.id === j.id);
       if (!trip || trip.roadCoords) continue;
-      const road = await snapToRoads(trip.coords);
+      const road = await snapToRoads(trip.coords, trip);
       if (!road) {
         failed++;
         trip._snapN = (trip._snapN || 0) + 1;
