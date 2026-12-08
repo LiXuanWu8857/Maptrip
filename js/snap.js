@@ -78,34 +78,8 @@
     } catch (_) { return true; }
   }
 
-  // 「其他」趟不貼路（v1.1.473，使用者指定；取代 v1.1.472 的平均速度判斷——使用者：「這樣不行」）。
-  // OSRM 公開伺服器只有 driving（汽車）模式、不認得步道（例：12/3 瑞岩溪步道被貼到旁邊車道）。
-  // 使用者把走路／登山／自用等存成「其他」→ 不貼路，保留清理過的原始軌跡。
-  // meta＝行程物件（呼叫端 finalizeSavedTrip／retrySnapBacklog 傳入；存檔前已套好 paymentMethod）。
-  function skipSnap(meta) {
-    return !!(meta && meta.paymentMethod === 'other');
-  }
-
-  // 貼路結果「太短」＝只貼到一部分（/match 把貼不上的點丟掉、只回貼得上的那段；
-  // 例：步道與車道只有一段靠近）→ 棄用。原本只擋「太長」。
-  // 門檻保守：短於原始 50% 且少了 500m 以上才擋（原始 GPS 有抖動，貼路後略短是正常的）。
-  function snapCovers(result, coords) {
-    try {
-      var raw = calcTotalDist(coords), got = calcTotalDist(result);
-      return !(got < raw * 0.5 && raw - got > 500);
-    } catch (_) { return true; }
-  }
-
-  function snapOk(out, coords, ratio, slack) {
-    if (!snapSane(out, coords, ratio, slack)) { global._snapErr = '貼路繞遠(棄用)'; return false; }
-    if (!snapNear(out, coords)) { global._snapErr = '貼路偏離軌跡(棄用)'; return false; }
-    if (!snapCovers(out, coords)) { global._snapErr = '貼路太短(棄用)'; return false; }
-    global._snapErr = null; return true;
-  }
-
-  async function snapToRoads(coords, meta) {
+  async function snapToRoads(coords) {
     if (coords.length < 2) return null;
-    if (skipSnap(meta)) { global._snapErr = '「其他」不貼路'; return null; }
     coords = global.MaptripGeoClean.cleanTrace(coords);   // 飄移群不進貼路（否則被當必經點繞路、產生假路線）
 
     // OSRM 公開伺服器點數上限「會變」→ 被嫌太大就自動縮小取樣數再試。
@@ -142,7 +116,8 @@
             var out = data.matchings.reduce(function (acc, m) {
               return acc.concat(m.geometry.coordinates.map(function (p) { return { lat: p[1], lng: p[0] }; }));
             }, []);
-            if (snapOk(out, coords)) return out;
+            if (snapSane(out, coords) && snapNear(out, coords)) { global._snapErr = null; return out; }
+            global._snapErr = snapSane(out, coords) ? '貼路偏離軌跡(棄用)' : '貼路繞遠(棄用)';
             continue;
           }
           global._snapErr = data.code || 'NoMatch';
@@ -164,7 +139,8 @@
         var data2 = await res2.json();
         if (data2.code === 'Ok' && data2.routes && data2.routes.length) {
           var out2 = data2.routes[0].geometry.coordinates.map(function (p) { return { lat: p[1], lng: p[0] }; });
-          if (snapOk(out2, coords, 1.2, 200)) return out2;
+          if (snapSane(out2, coords, 1.2, 200) && snapNear(out2, coords)) { global._snapErr = null; return out2; }
+          global._snapErr = snapSane(out2, coords, 1.2, 200) ? '貼路偏離軌跡(棄用)' : '貼路繞遠(棄用)';
         }
       }
     } catch (_) {}
@@ -176,8 +152,6 @@
     sampleTrack: sampleTrack,
     snapSane: snapSane,
     snapNear: snapNear,
-    snapCovers: snapCovers,
-    skipSnap: skipSnap,
     calcTotalDist: calcTotalDist
   };
 

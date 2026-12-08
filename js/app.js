@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.473';
+const APP_VERSION  = '1.1.474';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -693,7 +693,7 @@ function saveTripFinal(trip) {
 // 呼叫端（snapToRoads / retrySnapBacklog / finalize 等）不需改動。
 function _cleanTrace(coords) { return MaptripGeoClean.cleanTrace(coords); }
 
-async function snapToRoads(coords, meta) { return MaptripSnap.snapToRoads(coords, meta); }
+async function snapToRoads(coords) { return MaptripSnap.snapToRoads(coords); }
 
 // 即時路線貼合：行程進行中定期更新地圖折線為道路路徑
 async function snapLiveRoute() {
@@ -2103,7 +2103,7 @@ async function retrySnapBacklog(maxTrips = 5) {
     Object.keys(raw).forEach(day => (raw[day] || []).forEach(t => {
       // _snapN：累積失敗次數（隨行程存檔）。超過 15 次＝救不回來（如訊號漂太遠），
       // 不再無限重試、也不再每次開機跳失敗提示
-      if (!t.roadCoords && t.paymentMethod !== 'other' && t.coords && t.coords.length > 20 && (t._snapN || 0) < 15) jobs.push({ day, id: t.id });
+      if (!t.roadCoords && t.coords && t.coords.length > 20 && (t._snapN || 0) < 15) jobs.push({ day, id: t.id });
     }));
     if (!jobs.length) return;
     let done = 0, failed = 0;
@@ -2112,7 +2112,7 @@ async function retrySnapBacklog(maxTrips = 5) {
       const cur = loadTrips();  // 重讀避免蓋掉期間變動
       const trip = (cur[j.day] || []).find(t => t.id === j.id);
       if (!trip || trip.roadCoords) continue;
-      const road = await snapToRoads(trip.coords, trip);
+      const road = await snapToRoads(trip.coords);
       if (!road) {
         failed++;
         trip._snapN = (trip._snapN || 0) + 1;
