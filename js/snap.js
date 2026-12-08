@@ -78,24 +78,12 @@
     } catch (_) { return true; }
   }
 
-  // 慢速趟＝走路／登山（v1.1.472，使用者實例：12/3 瑞岩溪步道 4.9km/約 3 小時被貼到旁邊車道）。
-  // OSRM 公開伺服器只有 driving（汽車）模式、不認得步道 → 慢速趟一律不貼路，保留清理過的原始軌跡。
-  // 判準＝平均速度（總長／頭尾時間）< SLOW_KMH，且至少 MIN_SLOW_MS 長（太短的趟時間不準、不判）。
-  // 計程車塞車平均也很少低於 6 km/h；就算誤判，後果只是顯示原始 GPS 軌跡（不會生出假路線）。
-  var SLOW_KMH = 6, MIN_SLOW_MS = 5 * 60000;
-  // meta＝{startTime,endTime}（可省略）：非今日的趟存檔時每點時間戳被丟掉，改用行程頭尾時間。
-  function isSlowTrip(coords, meta) {
-    function ok(x) { return typeof x === 'number' && isFinite(x); }
-    try {
-      if (!coords || coords.length < 2) return false;
-      var a = coords[0].t, b = coords[coords.length - 1].t;
-      if (!ok(a) || !ok(b)) { a = meta && meta.startTime; b = meta && meta.endTime; }
-      if (!ok(a) || !ok(b)) return false;
-      var ms = b - a;
-      if (ms < MIN_SLOW_MS) return false;
-      var kmh = (calcTotalDist(coords) / 1000) / (ms / 3600000);
-      return kmh < SLOW_KMH;
-    } catch (_) { return false; }
+  // 「其他」趟不貼路（v1.1.473，使用者指定；取代 v1.1.472 的平均速度判斷——使用者：「這樣不行」）。
+  // OSRM 公開伺服器只有 driving（汽車）模式、不認得步道（例：12/3 瑞岩溪步道被貼到旁邊車道）。
+  // 使用者把走路／登山／自用等存成「其他」→ 不貼路，保留清理過的原始軌跡。
+  // meta＝行程物件（呼叫端 finalizeSavedTrip／retrySnapBacklog 傳入；存檔前已套好 paymentMethod）。
+  function skipSnap(meta) {
+    return !!(meta && meta.paymentMethod === 'other');
   }
 
   // 貼路結果「太短」＝只貼到一部分（/match 把貼不上的點丟掉、只回貼得上的那段；
@@ -117,7 +105,7 @@
 
   async function snapToRoads(coords, meta) {
     if (coords.length < 2) return null;
-    if (isSlowTrip(coords, meta)) { global._snapErr = '慢速(步行)不貼路'; return null; }
+    if (skipSnap(meta)) { global._snapErr = '「其他」不貼路'; return null; }
     coords = global.MaptripGeoClean.cleanTrace(coords);   // 飄移群不進貼路（否則被當必經點繞路、產生假路線）
 
     // OSRM 公開伺服器點數上限「會變」→ 被嫌太大就自動縮小取樣數再試。
@@ -189,7 +177,7 @@
     snapSane: snapSane,
     snapNear: snapNear,
     snapCovers: snapCovers,
-    isSlowTrip: isSlowTrip,
+    skipSnap: skipSnap,
     calcTotalDist: calcTotalDist
   };
 
