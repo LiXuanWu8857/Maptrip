@@ -322,7 +322,10 @@
       }
     } catch (_) {}
 
-    const road = await snapToRoads(trip.coords);
+    // 存成「其他」（走路／登山／自用）不貼路（v1.1.475，使用者指定）：OSRM 只有汽車模式，
+    // 步道會被貼到旁邊車道。保留原始 GPS 軌跡，也不排重試。
+    const isOther = paymentMethod === 'other';
+    const road = isOther ? null : await snapToRoads(trip.coords);
     if (road) {
       // 以 id 重新定位目前清單中的那筆（可能已被同步刷新換新）
       mem = ctx.getTodayTrips().find(t => t.id === trip.id) || trip;
@@ -362,8 +365,8 @@
           saveTodayToStorage();
         }
       }
-      // 60 秒後自動重試貼路（不必等下次開機）
-      setTimeout(() => { if (!A()) retrySnapBacklog(2); }, 60000);
+      // 60 秒後自動重試貼路（不必等下次開機）；「其他」不重試
+      if (!isOther) setTimeout(() => { if (!A()) retrySnapBacklog(2); }, 60000);
     }
     const ts = document.getElementById('trip-sheet');
     if (ts && ts.style.display !== 'none') renderTripSheet();

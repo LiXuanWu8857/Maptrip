@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.474';
+const APP_VERSION  = '1.1.475';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -2103,7 +2103,7 @@ async function retrySnapBacklog(maxTrips = 5) {
     Object.keys(raw).forEach(day => (raw[day] || []).forEach(t => {
       // _snapN：累積失敗次數（隨行程存檔）。超過 15 次＝救不回來（如訊號漂太遠），
       // 不再無限重試、也不再每次開機跳失敗提示
-      if (!t.roadCoords && t.coords && t.coords.length > 20 && (t._snapN || 0) < 15) jobs.push({ day, id: t.id });
+      if (!t.roadCoords && t.paymentMethod !== 'other' && t.coords && t.coords.length > 20 && (t._snapN || 0) < 15) jobs.push({ day, id: t.id });
     }));
     if (!jobs.length) return;
     let done = 0, failed = 0;
