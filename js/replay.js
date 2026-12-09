@@ -49,6 +49,7 @@ function _replayable(t) {
 function openReplay() {
   const usable = ctx.getTodayTrips().filter(_replayable);
   if (!usable.length) { toast('今日尚無行程可回放'); return; }
+  try { window.MaptripTilt && MaptripTilt.flat(); } catch (_) {}   // 回放一律平面
   replaySet = usable;
   closeSheet();
   document.getElementById('replay-panel').classList.add('show');
@@ -65,6 +66,7 @@ function replayDay(dayKey) {
     const all = raw[dayKey] || [];
     const trips = all.filter(_replayable);
     if (!trips.length) { toast('該日無行程可回放'); return; }
+    try { window.MaptripTilt && MaptripTilt.flat(); } catch (_) {}   // 回放一律平面
     if (trips.length < all.length) toast(`已略過 ${all.length - trips.length} 趟無座標的舊資料`);
     replaySet = trips;
     closeHistory(); closeSheet();
@@ -281,6 +283,7 @@ function closeReplay() {
     if (ctx.getActivePolyline()) { try { ctx.getActivePolyline().setStyle({ opacity: 0.9 }); } catch (_) {} }
   }
   document.getElementById('replay-panel').classList.remove('show');
+  try { window.MaptripTilt && MaptripTilt.sync(); } catch (_) {}   // 回主地圖：依設定還原 3D
   // 回放結束:5 秒後自動飛回目前位置、恢復跟隨
   if (ctx.getCurrentPos() && !ctx.getSoloSet().length && !ctx.getDayPreviewKey()) {
     ctx.resumeFollow();

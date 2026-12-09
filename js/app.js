@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.475';
+const APP_VERSION  = '1.1.476';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -901,6 +901,8 @@ MaptripOrient.init({
   getSoloSet: () => soloSet,
   getDayPreviewKey: () => dayPreviewKey
 });
+// 3D 傾斜視角（長按定位＋指北針鈕切換，向量地圖限定）：js/tilt3d.js
+if (window.MaptripTilt) MaptripTilt.init({ getMap: () => map, isBrowsing: () => !!inBrowsingMode(), toast: (m) => toast(m) });
 
 let _uiDayKey = null;   // 目前 UI 顯示的營業日，跨 7:00 換日時用來觸發刷新
 function updateTopBar() {
@@ -1483,6 +1485,7 @@ function fitMapToRoute(coords, bottomElId, opts = {}) {
 // 設定要顯示的趟次集合與起始索引，然後渲染
 function openSoloTrip(set, idx, labelFn) {
   if (!set?.length) return;
+  try { window.MaptripTilt && MaptripTilt.flat(); } catch (_) {}   // 歷史檢視一律平面（fit 之前先放平）
   setAutoFollow(false);   // 歷史檢視：關閉跟隨與 5 秒歸位
   resetBearingNow();   // 單趟檢視固定指北
   exitDayPreview();
@@ -1610,6 +1613,7 @@ function exitSoloMode() {
   document.getElementById('map').removeEventListener('touchstart', _soloTouchStart);
   document.getElementById('map').removeEventListener('touchend',   _soloTouchEnd);
   document.getElementById('solo-bar').style.display = 'none';
+  try { window.MaptripTilt && MaptripTilt.sync(); } catch (_) {}   // 回主地圖：依設定還原 3D
 }
 
 // 從任何非主頁狀態（單趟 / 日預覽 / 清單 / 回放）回到地圖主頁
@@ -1913,6 +1917,7 @@ function previewDay(dayKey) {
   const raw = loadTrips();
   const trips = raw[dayKey] || [];
   if (!trips.length) { toast('該日無行程'); return; }
+  try { window.MaptripTilt && MaptripTilt.flat(); } catch (_) {}   // 歷史檢視一律平面（fit 之前先放平）
   setAutoFollow(false);   // 歷史檢視：關閉跟隨與 5 秒歸位
   resetBearingNow();   // 日預覽固定指北
   exitDayPreview();
@@ -1977,6 +1982,7 @@ function exitDayPreview() {
   MaptripPreviewGestures.unlock(map);
   // 還原當日行程圖層
   showTodayLayers(true);
+  try { window.MaptripTilt && MaptripTilt.sync(); } catch (_) {}   // 回主地圖：依設定還原 3D
 }
 
 // ===== 里程截圖 =====
@@ -2601,6 +2607,7 @@ function boot() {
     headingUp = localStorage.getItem('maptrip_headup') !== '0';
     if (headingUp) document.getElementById('locate-btn')?.classList.add('heading-on');
   } catch (_) {}
+  try { window.MaptripTilt && MaptripTilt.start(); } catch (_) {}   // 3D 傾斜：綁長按＋還原上次設定
   // 開機自動嘗試啟用羅盤（先前授權過就生效），方向光束一開始就會顯示
   setTimeout(() => { try { enableDeviceCompass(true); } catch (_) {} }, 800);
   // 開機 10 秒後補貼路（未在記錄中才跑），逐步把「直線趟」修成真實路線

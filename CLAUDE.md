@@ -1,6 +1,6 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.475**（2026-12-09）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.476**（2026-12-09）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
@@ -555,6 +555,14 @@
 - **台灣道路標誌**：gl-compat 內建（國道梅花、省道盾、縣道、快速道路），
   校準工具 `MaptripTwShields.sample`
 - **地圖朝車頭**：預設開；羅盤（靜止）＋GPS 方向（行駛）雙來源
+- **3D 傾斜視角（v1.1.476，使用者選「長按指北針」）** `js/tilt3d.js`（MaptripTilt）：右下角定位＋指北針合併鈕**長按 0.55 秒**
+  切換平面⇄3D（pitch 50°），單擊/雙擊原行為不動（window 捕獲階段攔下長按放手後的 click；長按中手指移動>10px 取消）。
+  鈕右上角小字「3D」標記；設定存 `maptrip_tilt3d`（預設關）。**只限向量地圖**（標準地圖長按只 toast 提示）。
+  **歷史檢視一律平面**：`openSoloTrip/previewDay/openReplay/replayDay` 開頭 `flat()`（在 fitBounds 前先放平，免打斷 fit 動畫），
+  `exitSoloMode/exitDayPreview/closeReplay` 結尾 `sync()`（延後一拍依 `inBrowsingMode()` 判斷）。切換動畫會被跟隨 panTo／
+  朝車頭 setBearing 中止 → 700ms 後補正 `setPitch`。手勢傾斜（touchPitch）仍關。未加 padding（getCenter 仍＝畫面中央，放標記正確）。
+  測試 scratchpad `tilt.js` 27 項（CDP 真觸控長按/短按/滑開取消、預覽/回放平面、重開還原、標準地圖提示）全過零 pageerror。
+  **第二版待做（使用者已同意方向）**：單趟預覽/回放「⛰ 3D」鈕開地形（AWS terrarium raster-dem＋setTerrain，記錄中不開），不做 3D 建築。
 - **電腦版記帳者模式（v264；v266 更名，原叫「檢視台版」）** `js/desktop-mode.js`（MaptripDesktop）：電腦（瀏覽器）當「記帳者＋回放
   檢視台」，藏掉並停用 GPS/記錄相關（開始記錄、找客熱區、定位、指北針、GPS 標記、底部列、
   選單今日/找客熱區），保留記帳者/回放/歷史/雲端同步/收支。**判定＝手動切換鈕**（選單「切換
