@@ -434,6 +434,7 @@
       '.fin-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}' +
       '.fin-stat{background:#f8f9fa;border-radius:12px;padding:12px 14px}' +
       '.fin-stat .lbl{font-size:.74rem;color:#5f6368}.fin-stat .val{font-size:1.15rem;font-weight:700;color:#202124;margin-top:3px}' +
+      '.fin-stat .sub{font-size:.72rem;color:#5f6368;margin-top:2px}' +
       '.fin-chart{margin-top:6px}' +
       '.fin-bars{display:flex;align-items:flex-end;gap:2px;height:110px;padding-top:6px}' +
       '.fin-bar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}' +
@@ -476,7 +477,7 @@
       '.fin-sched{background:#242424}.fsc-cell{background:#2a2a2a;border-color:rgba(255,255,255,.12);color:#c8ccd2}.fsc-cell b{color:#e8eaed}' +
       '.fsc-tag.go{color:#81c995}.fsc-tag.rest{color:#f28b82}' +
       '.fin-card,.fin-catcell,.fin-stat,.fin-form{background:#242424}' +
-      '.fin-card .lbl,.fin-stat .lbl,.fin-catcell .nm{color:#9aa0a6}.fin-card .val,.fin-stat .val,.fin-catcell .am{color:#e8eaed}' +
+      '.fin-card .lbl,.fin-stat .lbl,.fin-stat .sub,.fin-catcell .nm{color:#9aa0a6}.fin-card .val,.fin-stat .val,.fin-catcell .am{color:#e8eaed}' +
       '.fin-exprow .t1{color:#e8eaed}.fin-chip{background:#2a2a2a;border-color:rgba(255,255,255,.15);color:#c8ccd2}' +
       '.fin-inp{background:#2a2a2a;border-color:rgba(255,255,255,.15);color:#e8eaed}.fin-cancel{background:#333;color:#c8ccd2}' +
       '.fin-sec{color:#9aa0a6}}';
@@ -692,7 +693,9 @@
     var bestLabel = bestBucket ? bestBucket.label : '—';
 
     var h = '<div class="fin-stats">' +
-      '<div class="fin-stat"><div class="lbl">每小時淨收入</div><div class="val">NT$ ' + nf(a.perHrNet) + '</div></div>' +
+      '<div class="fin-stat"><div class="lbl">每小時淨收入</div><div class="val">NT$ ' + nf(a.perHrNet) + '</div>' +
+        // v1.1.477：同時列「營收時薪」（未扣抽成/叫車/支出＝與歷史紀錄 $X/hr 同口徑），方便對照
+        '<div class="sub">營收時薪 NT$ ' + nf(a.perHrGross) + '</div></div>' +
       '<div class="fin-stat"><div class="lbl">每公里營收</div><div class="val">NT$ ' + a.perKm.toFixed(1) + '</div></div>' +
       '<div class="fin-stat"><div class="lbl">平均每趟</div><div class="val">NT$ ' + nf(a.perTrip) + '</div></div>' +
       '<div class="fin-stat"><div class="lbl">最賺時段</div><div class="val">' + bestLabel + '</div></div>' +
