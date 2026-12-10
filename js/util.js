@@ -54,7 +54,7 @@
   function _extraTag(t) {
     let s = '';
     if (t.tip)        s += `　<span class="extra-tag">小費 ${t.tip}${(t.tipMethod === 'card') ? '刷' : '現'}</span>`;
-    if (t.commission) s += `　<span class="extra-tag">抽成 ${t.commission}</span>`;
+    if (t.commission) s += `　<span class="extra-tag">扣% ${t.commission}</span>`;
     if (t.dispatch)   s += `　<span class="extra-tag">叫車 ${t.dispatch}</span>`;
     return s;
   }

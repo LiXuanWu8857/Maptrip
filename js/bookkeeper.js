@@ -328,7 +328,7 @@
 
     // B. 司機視角：授權我的記帳者（緊湊 hairline 列）
     h += '<div class="bk-h2">👤 授權我的記帳者</div>';
-    h += '<div class="bk-note">把碼給記帳者輸入即可授權，對方只能看你的行程與編輯抽成。</div>';
+    h += '<div class="bk-note">把碼給記帳者輸入即可授權，對方只能看你的行程與編輯扣%。</div>';
     if (!bks.length) h += '<div class="bk-empty">尚未授權任何記帳者</div>';
     else bks.forEach(function (b) {
       h += '<div class="bk-hrow"><span class="nm">' + esc(b.name || '（未命名）') + '</span>' +
@@ -555,7 +555,7 @@
         '<div class="dg-sum">' +
           '<span>現金 <b>' + nf(sm2.cash) + '</b></span>' +
           '<span>刷卡 <b>' + nf(sm2.card) + '</b></span>' +
-          '<span>抽成 <b>' + nf(sm2.comm) + '</b></span>' +
+          '<span>扣% <b>' + nf(sm2.comm) + '</b></span>' +
           '<span>叫車 <b>' + nf(sm2.disp) + '</b></span>' +
           (sm2.tip ? '<span class="dg-tip">小費 <b>' + nf(sm2.tip) + '</b></span>' : '') +
           '<span class="dg-total">總計 <b>NT$ ' + nf(sm2.total) + '</b></span>' +
@@ -599,7 +599,7 @@
           var fareEditable = t._manual || !!(_cache && _cache.allowFareEdit);
           h += '<div class="bk-tedit">' +
             (fareEditable ? _payFareEditHtml(t.paymentMethod, shownFare) : '') +
-            '<span class="lb">抽成</span><input id="bk-c" type="number" inputmode="numeric" value="' + comm + '"' + (cashLock ? ' disabled' : '') + '>' +
+            '<span class="lb">扣%</span><input id="bk-c" type="number" inputmode="numeric" value="' + comm + '"' + (cashLock ? ' disabled' : '') + '>' +
             '<span class="lb">叫車</span><input id="bk-d" type="number" inputmode="numeric" value="' + disp + '">' +
             '<button onclick="MaptripBookkeeper.saveComm(\'' + esc(idS) + '\')">存</button>' +
             '<button class="gh" onclick="MaptripBookkeeper.edit(\'' + esc(idS) + '\')">取消</button>' +
@@ -675,7 +675,7 @@
     return '<div class="bk-fsum" id="bk-fsum"><span>' + esc(parts.join('・')) + '</span>' +
       '<span><b>' + fs.n + '</b> 趟</span><span>車資 <b>NT$ ' + nf(fs.fare) + '</b></span>' +
       (fs.tip ? '<span>小費 <b>' + nf(fs.tip) + '</b></span>' : '') +
-      (fs.comm ? '<span>抽成 <b>' + nf(fs.comm) + '</b></span>' : '') +
+      (fs.comm ? '<span>扣% <b>' + nf(fs.comm) + '</b></span>' : '') +
       (fs.disp ? '<span>叫車 <b>' + nf(fs.disp) + '</b></span>' : '') +
       '<button onclick="MaptripBookkeeper.clearFilter()">清除篩選</button></div>';
   }
@@ -824,7 +824,7 @@
   }
   function _thead() {
     return '<div class="bk-thead"><span>時間</span><span>付款</span>' +
-      '<span class="f">車資</span><span class="rc">抽成</span><span class="rc">叫車</span></div>';
+      '<span class="f">車資</span><span class="rc">扣%</span><span class="rc">叫車</span></div>';
   }
   // 當日抽成/叫車總計（與逐趟顯示一致：commissions 優先，否則行程自帶）。
   function _dayTotals(trips, commissions) {
@@ -956,7 +956,7 @@
     var r = F.monthReport(data.days, data.commissions, data.expenses, ym);
     return '<div class="bk-report">' +
       '<div class="bk-rrow"><span>營收（載客車資）</span><span class="rv">' + nf(r.fare) + '</span></div>' +
-      '<div class="bk-rrow"><span>− 抽成</span><span class="rv">' + nf(r.comm) + '</span></div>' +
+      '<div class="bk-rrow"><span>− 扣%</span><span class="rv">' + nf(r.comm) + '</span></div>' +
       '<div class="bk-rrow"><span>− 叫車費</span><span class="rv">' + nf(r.disp) + '</span></div>' +
       '<div class="bk-rrow"><span>− 支出</span><span class="rv">' + nf(r.expTotal) + '</span></div>' +
       '<div class="bk-rrow net"><span>淨利 · ' + r.month + '</span><span class="rv">NT$ ' + nf(r.net) + '</span></div>' +
@@ -1104,7 +1104,7 @@
         '<div class="bk-step">對方開 App → 記帳者 → 輸入邀請碼加入一位司機</div>' +
         '<div class="bk-step">貼上這組碼，即完成綁定</div>' +
         '<div class="bk-step"><b>你這邊打開一次 App，授權才會生效</b></div></div>' +
-        '<div class="bk-tip">ℹ️ 對方只能看你的行程與編輯抽成，改不到行程本身。</div>');
+        '<div class="bk-tip">ℹ️ 對方只能看你的行程與編輯扣%，改不到行程本身。</div>');
     } catch (e) { if (window.toast) toast('產生失敗：' + ((e && e.message) || e)); }
   }
   function copy(code) {
@@ -1195,7 +1195,7 @@
       }
       _editId = null;
       paintDriver();
-      if (window.toast) toast((payCh || fareCh) ? '已更新' + (payCh ? '付款方式' : '') + (payCh && fareCh ? '、' : '') + (fareCh ? '車資' : '') : '已更新抽成');
+      if (window.toast) toast((payCh || fareCh) ? '已更新' + (payCh ? '付款方式' : '') + (payCh && fareCh ? '、' : '') + (fareCh ? '車資' : '') : '已更新扣%');
     } catch (e) { if (window.toast) toast('更新失敗：' + ((e && (e.code || e.message)) || e)); }
   }
 

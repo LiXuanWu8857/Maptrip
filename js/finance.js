@@ -650,17 +650,17 @@
     var deduct = m.comm + m.disp;   // 抽成 + 叫車費（公司抽走）
     var net = m.fare - deduct - exp.total;
     var h = '';
-    h += '<div class="fin-net"><div class="lbl">淨收入（營收 − 抽成 − 支出）</div>' +
+    h += '<div class="fin-net"><div class="lbl">淨收入（營收 − 扣% − 支出）</div>' +
       '<div class="val">NT$ ' + nf(net) + '</div>' +
       '<div class="sub"><span>現金 ' + nf(m.cash) + '</span><span>刷卡 ' + nf(m.card) + '</span>' +
       '<span>' + m.trips + ' 趟</span></div></div>';
     h += '<div class="fin-row2">' +
       '<div class="fin-card"><div class="lbl">營收</div><div class="val rev">' + nf(m.fare) + '</div></div>' +
-      '<div class="fin-card"><div class="lbl">抽成/叫車</div><div class="val exp">' + nf(deduct) + '</div></div>' +
+      '<div class="fin-card"><div class="lbl">扣%/叫車</div><div class="val exp">' + nf(deduct) + '</div></div>' +
       '<div class="fin-card"><div class="lbl">支出</div><div class="val exp">' + nf(exp.total) + '</div></div></div>';
 
     // 更新記帳者抽成：主動抓一次雲端抽成套進本機（記帳者填的抽成 → 這裡才看得到）
-    h += '<button class="fin-pull-btn" onclick="MaptripFinance.pullComm()">↻ 更新記帳者填的抽成</button>';
+    h += '<button class="fin-pull-btn" onclick="MaptripFinance.pullComm()">↻ 更新記帳者填的扣%</button>';
 
     h += '<div class="fin-sec">支出分類</div><div class="fin-catgrid">';
     CATS.forEach(function (c) {
@@ -951,7 +951,7 @@
     if (window.toast) toast('更新中…');
     MaptripSync.pullCommissions().then(function (n) {
       render();
-      if (window.toast) toast(n > 0 ? ('已更新 ' + n + ' 筆抽成') : '沒有新的抽成');
+      if (window.toast) toast(n > 0 ? ('已更新 ' + n + ' 筆扣%') : '沒有新的扣%');
     }).catch(function (e) {
       if (window.toast) toast('更新失敗：' + ((e && e.code) || (e && e.message) || '未知'));
     });

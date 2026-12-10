@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.478';
+const APP_VERSION  = '1.1.479';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -1107,7 +1107,7 @@ function _rowTags(t) {
   let s = '';
   if (t.dispatch)   s += `<span class="extra-tag">叫車 ${t.dispatch}</span>`;   // 順序：叫車 → 小費 → 抽成
   if (t.tip)        s += `<span class="extra-tag">小費 ${t.tip}${(t.tipMethod === 'card') ? '刷' : '現'}</span>`;
-  if (t.commission) s += `<span class="extra-tag">抽成 ${t.commission}</span>`;
+  if (t.commission) s += `<span class="extra-tag">扣% ${t.commission}</span>`;
   return s;
 }
 function _amtHtml(t) {
@@ -1363,7 +1363,7 @@ function _ensureCommissionSheet() {
     '<div class="sheet-handle"></div>' +
     '<div class="cb-header"><span id="cb-title"></span>' +
     '<button class="sheet-close" onclick="closeCommissionBatch()">✕</button></div>' +
-    '<div class="cb-note">抽成通常兩天後才知道；可一次填好當日各趟後一起儲存</div>' +
+    '<div class="cb-note">扣%通常兩天後才知道；可一次填好當日各趟後一起儲存</div>' +
     '<div id="cb-body"></div>' +
     '<div class="cb-btns"><button class="cb-cancel" onclick="closeCommissionBatch()">取消</button>' +
     '<button class="cb-save" onclick="saveCommissionBatch()">全部儲存</button></div>';
@@ -1376,7 +1376,7 @@ function openCommissionBatch(day) {
   const trips = (raw[day] || []);
   if (!trips.length) { toast('這天沒有行程'); return; }
   _ensureCommissionSheet();
-  document.getElementById('cb-title').textContent = `批次抽成 — ${day}`;
+  document.getElementById('cb-title').textContent = `批次扣% — ${day}`;
   const body = document.getElementById('cb-body');
   body.innerHTML = trips.map((t, i) => {
     const pay = t.paymentMethod === 'other' ? '其他'
@@ -1385,7 +1385,7 @@ function openCommissionBatch(day) {
         <span class="cb-num">${i + 1}</span>
         <div class="cb-mid"><div class="cb-time">${fmtTime(t.startTime)} → ${fmtTime(t.endTime)}</div>
           <div class="cb-fare">${pay}</div></div>
-        <div class="cb-inwrap"><span>抽成</span>
+        <div class="cb-inwrap"><span>扣%</span>
           <input class="cb-inp" type="number" inputmode="numeric" min="0" placeholder="0"
                  data-id="${t.id}" value="${t.commission || ''}"></div>
       </div>`;
@@ -1427,7 +1427,7 @@ function saveCommissionBatch() {
   }
   closeCommissionBatch();
   renderHistorySheet(true);   // 保留目前展開的月/日與捲動位置
-  toast(changed ? `已更新 ${changed} 筆抽成` : '沒有變更');
+  toast(changed ? `已更新 ${changed} 筆扣%` : '沒有變更');
 }
 
 // 把 "2026-06-17" 格式的 dayKey 轉成「6月17日 週三」
@@ -1826,7 +1826,7 @@ function renderHistorySheet(keepState) {
       return `<div class="history-day swipeable" data-row="D${day}">
           <div class="trip-actions day-actions">
             <button class="swa d-map" onclick="event.stopPropagation();previewDay('${day}')"><span>🗺</span><small>地圖</small></button>
-            <button class="swa d-comm" onclick="event.stopPropagation();openCommissionBatch('${day}')"><span>％</span><small>抽成</small></button>
+            <button class="swa d-comm" onclick="event.stopPropagation();openCommissionBatch('${day}')"><span>％</span><small>扣%</small></button>
             <button class="swa d-replay" onclick="event.stopPropagation();replayDay('${day}')"><span>▶</span><small>回放</small></button>
           </div>
           <div class="trip-swipe day-swipe" onclick="toggleDay('${day}')">

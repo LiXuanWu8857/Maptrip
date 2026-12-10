@@ -298,7 +298,7 @@
   function aiText(a, periodLabel, topPlaces) {
     var m = a.money, L = [];
     L.push('【Maptrip 業績數據 · ' + (periodLabel || '') + '】');
-    L.push('營收 ' + nf(m.fare) + ' / 淨收入 ' + nf(m.net) + '（抽成 ' + nf(m.comm) + ' 叫車 ' + nf(m.disp) + ' 支出 ' + nf(m.expTotal) + '）');
+    L.push('營收 ' + nf(m.fare) + ' / 淨收入 ' + nf(m.net) + '（扣% ' + nf(m.comm) + ' 叫車 ' + nf(m.disp) + ' 支出 ' + nf(m.expTotal) + '）');
     L.push('趟數 ' + m.trips + ' / 里程 ' + (m.dist / 1000).toFixed(1) + ' km / 工時 ' + (a.workMs / 3600000).toFixed(1) + ' 小時');
     L.push('時薪：淨 ' + nf(a.perHrNet) + ' / 營收 ' + nf(a.perHrGross) + '；每公里 ' + a.perKm.toFixed(1) + '；每趟 ' + nf(a.perTrip));
     L.push('時間效率：載客 ' + Math.round((1 - a.idleRatio) * 100) + '% / 空車 ' + Math.round(a.idleRatio * 100) + '%；趟間等待 ' + a.avgGapMin.toFixed(1) + ' 分；下車後空跑 ' + a.avgDeadKm.toFixed(1) + ' km；載客時薪 ' + nf(a.loadedRate));

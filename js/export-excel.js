@@ -74,7 +74,7 @@ window.MaptripExport = (function () {
   }
 
   // ① 月彙總：每個月一列。用「解析後 days」沿用 finance.monthReport（單一算錢來源）。
-  var SUM_HEAD = ['月份', '營收', '現金', '刷卡', '抽成', '叫車', '支出', '淨利', '趟數', '里程(km)'];
+  var SUM_HEAD = ['月份', '營收', '現金', '刷卡', '扣%', '叫車', '支出', '淨利', '趟數', '里程(km)'];
   function summaryRows(days, commissions, expenses, manualTrips) {
     var F = window.MaptripFinance;
     if (!F || !F.monthReport) return [SUM_HEAD.slice()];
@@ -93,7 +93,7 @@ window.MaptripExport = (function () {
   }
 
   // ② 逐趟明細：所有月份、每趟一列（排除「其他/自用」，與帳務一致）。ym 非空則只出該月。
-  var TRIP_HEAD = ['日期', '星期', '時間', '付款', '車資', '小費', '抽成', '叫車', '里程(km)', '來源', '備註'];
+  var TRIP_HEAD = ['日期', '星期', '時間', '付款', '車資', '小費', '扣%', '叫車', '里程(km)', '來源', '備註'];
   function tripRows(days, commissions, manualTrips, ym) {
     var merged = _mergeManual(days, manualTrips);
     var month = ym ? String(ym).slice(0, 7) : null;
