@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.480';
+const APP_VERSION  = '1.1.481';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -458,10 +458,11 @@ function onGpsUpdate(pos) {
   if (isNative()) widgetHeartbeat();
 
   // GPS 行進方向（移動時才可靠）→ 更新我的朝向
-  if (pos.coords.heading != null && !isNaN(pos.coords.heading) &&
-      pos.coords.heading >= 0 && effectiveSpeed > 1.5) {
-    myHeading = pos.coords.heading;
-  }
+  // v1.1.481：GPS 沒給方向時改用軌跡方位（MaptripOrient.courseFromFix）
+  try {
+    const _c = MaptripOrient.courseFromFix(lat, lng, effectiveSpeed, pos.coords.heading);
+    if (_c != null) myHeading = _c;
+  } catch (_) {}
 
   if (!myDotMarker) {
     const icon = L.divIcon({

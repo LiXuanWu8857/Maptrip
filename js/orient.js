@@ -27,6 +27,45 @@
   var headingRefPos = null;       // 上一個「有前進」的位置，估算行進方向用
   var deviceCompassOn = false;    // 手機羅盤是否已啟用
   var lastMoveSpeed = 0;          // 上一筆有效速度（判斷停/行駛）
+  // v1.1.481 方向光束來源仲裁（使用者回報「面朝方向和走的方向不一樣」）：
+  // 羅盤量的是「手機正面」，車上手機架/磁吸架/車殼會讓它偏幾十度 → 停車一換羅盤就歪。
+  // 改成：移動中用 GPS 方向（沒給就用軌跡方位），停下沿用最後行進方向，
+  // 連續停超過 COMPASS_AFTER_MS（或開 App 後還沒動過）才交給羅盤。
+  var COMPASS_AFTER_MS = 60000;
+  var COURSE_MIN_M = 8;           // 軌跡方位：與參考點至少相距 8m 才算（GPS 抖動不亂轉）
+  var _lastMoveAt = 0;            // 最後一次「在移動」的時間（0＝開 App 後還沒動過）
+  var _courseRef = null;          // 軌跡方位參考點 {lat,lng,t}
+
+  function _distM(a, b) {
+    const R = 6371000, toR = d => d * Math.PI / 180;
+    const dLat = toR(b.lat - a.lat), dLng = toR(b.lng - a.lng);
+    const x = Math.sin(dLat / 2) ** 2 + Math.cos(toR(a.lat)) * Math.cos(toR(b.lat)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(x));
+  }
+
+  // 每筆 GPS 呼叫：回傳這筆該採用的行進方向（null＝這筆不更新，沿用舊值）
+  function courseFromFix(lat, lng, speed, gpsHeading, now) {
+    now = now || Date.now();
+    const sp = (speed == null || isNaN(speed)) ? 0 : speed;
+    const cur = { lat: lat, lng: lng, t: now };
+    if (_courseRef && now - _courseRef.t > 15000) _courseRef = null;   // 參考點太舊（停很久/斷訊）
+    let course = null;
+    if (sp > 1.2) _lastMoveAt = now;
+    if (sp > 1.5) {
+      if (gpsHeading != null && !isNaN(gpsHeading) && gpsHeading >= 0) course = gpsHeading;
+      else if (_courseRef && _distM(_courseRef, cur) >= COURSE_MIN_M) course = bearingBetween(_courseRef, cur);
+    }
+    if (!_courseRef || _distM(_courseRef, cur) >= COURSE_MIN_M) _courseRef = cur;
+    else if (sp <= 1.2) _courseRef.t = now;   // 停著：參考點不動但保鮮
+    return course;
+  }
+
+  // 羅盤可否接管方向光束：沒在動、且（從沒動過 或 已停超過 1 分鐘）
+  function compassAllowed(now) {
+    now = now || Date.now();
+    if (lastMoveSpeed > 1.2) return false;
+    return !_lastMoveAt || (now - _lastMoveAt) >= COMPASS_AFTER_MS;
+  }
 
   function bearingBetween(a, b) {
     const toR = d => d * Math.PI / 180, toD = r => r * 180 / Math.PI;
@@ -182,8 +221,8 @@
         Math.abs(((h - mh + 540) % 360) - 180) < 2.5) return;
     // 只要在移動就優先用 GPS 行進方向（不限記錄中）：
     // 手機架在車上時羅盤指的是「手機面向」而非行進方向，行進中會與實際方向不符
-    const driving = lastMoveSpeed > 1.2;
-    if (!driving) {
+    // v1.1.481：剛停下仍沿用最後行進方向（車停著不會轉向），停超過 1 分鐘才換羅盤
+    if (compassAllowed(_now)) {
       ctx.setMyHeading(h);                          // 停/慢速：羅盤朝向 = 我的朝向
       updateMyHeadingArrow();
       ctx.setLastHeading(h);
@@ -228,7 +267,10 @@
     syncBearingFromMap: syncBearingFromMap,
     toggleCompass: toggleCompass,
     enableDeviceCompass: enableDeviceCompass,
-    applyHeadingUp: applyHeadingUp
+    applyHeadingUp: applyHeadingUp,
+    courseFromFix: courseFromFix,
+    compassAllowed: compassAllowed,
+    _resetCourse: function () { _lastMoveAt = 0; _courseRef = null; lastMoveSpeed = 0; }
   };
 
 })(typeof window !== 'undefined' ? window : globalThis);
