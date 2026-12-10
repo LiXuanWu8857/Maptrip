@@ -1,6 +1,6 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.477**（2026-12-09）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.478**（2026-12-10）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
@@ -327,6 +327,13 @@
   ＝把「看帳全貌＋可刪」給記帳者（使用者「自己人」確認要可讀可刪可改），規則沒部署則新子集合被預設 deny、
   司機連自己支出都同步不上（UI 樂觀更新仍看得到、靜默沒上雲）。務必第二帳號實測規則第 6–8 項。
   純函式測試 `expsync.js` 13 項（遷移/訂閱/saveAdd 字串 id/**刪除鈕真的點得下去**/String 比對刪舊 id/reset/換帳號重綁）全過，零 pageerror。
+  **v1.1.478 支出「自動消失」修復（血淚，同預約 v1.1.420 那類坑）**：使用者回報洗車＋昨天加油「剛打開還在、之後突然消失」。
+  根因＝`saveAdd` 推雲失敗被 `.catch(function(){})` 靜默吞掉（沒送上去只留本機），下次開報表 `listenExpenses` 快照**整份覆蓋**快取 → 沒上雲的就不見
+  （已用真 finance.js＋假雲端重現）。**不是儲存空間**（行程在 IndexedDB、支出量極小、留下的 12/1、12/3 是有上雲的）。修法：待上傳備份
+  `maptrip_exp_pending_<uid>`（未登入記的放 `_local`、綁定時改 id 併入）＋待刪 `maptrip_exp_pdel_<uid>`；快照用純函式 `_mergePending(cloud,pending,pdel,confirmed)`
+  ＝雲端∪未確認新增−待刪，並自動重送；`sync.listenExpenses` 改 `includeMetadataChanges` 並回傳 `{fromCache,confirmed}`（**伺服器確認**才放掉備份，
+  排隊中寫入被拒會被撤回）。失敗 toast（每筆一次）＋黑盒子 `expense:write fail <id> <code>`／`del fail`／`listen fail`。已消失的那幾筆無法救回（需補記）。
+  測試 scratchpad `expfix.js` 14 項（舊版重現 7 失敗）全過零 pageerror。
   **v269 記帳者面板可編輯司機支出**：`bookkeeper.js` renderDriver 加「司機支出」區（列既有＋本月小計、＋記一筆／改／刪），
   沿用 `finance.js` 匯出的 `CATS/CAT_MAP`（單一來源、分類 select 免 re-render 丟輸入）；寫入一律針對 `_view.driverUid`
   （寫到「司機」uid、非記帳者自己）；經 `writeExpense/deleteExpense`。`_expForm/_expensesSection/expAdd/expEdit/

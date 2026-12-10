@@ -74,10 +74,16 @@
         localStorage.setItem(MIGRATED_KEY, '1');
       }
     } catch (_) {}   // 遷移失敗不擋（下次啟用再試，writeExpense 用 merge 冪等）
-    // 訂閱：雲端變動 → 覆蓋快取 → 若報表開著就重繪。
+    _adoptLocal(uid);
+    // 訂閱：雲端變動 → 雲端∪待上傳 寫回快取 → 若報表開著就重繪。
     try {
-      _unsubExp = s.listenExpenses(uid, function (list) {
-        saveExp(list || []);
+      _unsubExp = s.listenExpenses(uid, function (list, meta) {
+        // v1.1.478：雲端清單不再直接蓋掉快取——還沒上雲的支出（待上傳備份）併回來並重送，
+        // 否則「記了但沒送上去」的支出一打開報表就被雲端清單蓋掉＝自動消失（洗車/加油實例）。
+        var merged = _mergePending(list || [], _pendRead(uid), _pdelRead(uid), meta && meta.confirmed);
+        _pendWrite(uid, merged.pending); _pdelWrite(uid, merged.pdel);
+        saveExp(merged.list);
+        _retryPending(uid, merged.retry, merged.retryDel);
         if (document.getElementById('finance-sheet') &&
             document.getElementById('finance-sheet').classList.contains('show')) render();
       });
@@ -88,6 +94,69 @@
   // 由 sync.js 的 _clearLocalForSwitch 呼叫（與 v265 行程隔離同一類坑）。
   // 注意：不清 MIGRATED_KEY——它是「這台裝置的舊本機支出是否已搬雲端」的一次性裝置級旗標，
   //       與帳號無關；清了會讓換回舊帳號時又把（已清空的）本機當成待遷移。
+  // ---------- 待上傳備份（v1.1.478）----------
+  // 新增/刪除後到「雲端確認」之前，記在本帳號專屬 key；雲端快照回來時用它補回（不讓雲端蓋掉）並重送。
+  // 未登入時記的支出放 'local'，登入綁定時併進該帳號。
+  function _pk(uid) { return 'maptrip_exp_pending_' + (uid || 'local') + (TEST ? '_test' : ''); }
+  function _dk(uid) { return 'maptrip_exp_pdel_' + (uid || 'local') + (TEST ? '_test' : ''); }
+  function _rd(k) { try { var v = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(v) ? v : []; } catch (_) { return []; } }
+  function _wr(k, v) { try { if (v && v.length) localStorage.setItem(k, JSON.stringify(v)); else localStorage.removeItem(k); } catch (_) {} }
+  function _pendRead(uid) { return _rd(_pk(uid)); }
+  function _pendWrite(uid, v) { _wr(_pk(uid), v); }
+  function _pdelRead(uid) { return _rd(_dk(uid)); }
+  function _pdelWrite(uid, v) { _wr(_dk(uid), v); }
+  function _blog(m) { try { if (typeof window.__mtLog === 'function') window.__mtLog('expense:' + m); } catch (_) {} }
+  function _errOf(e) { return (e && (e.code || e.message)) || String(e || '?'); }
+  // 純函式：cloud＝雲端快照、pending＝還沒確認上雲的新增、pdel＝還沒確認的刪除 id。
+  // 回 { list（要寫進快取的）, pending（還沒在雲端的）, pdel（雲端仍有、還要再刪的）, retry, retryDel }。
+  // confirmed＝伺服器已確認的 id（非離線快取、非本機排隊中寫入）；沒給＝雲端清單全部視為已確認。
+  function _mergePending(cloud, pending, pdel, confirmed) {
+    var ids = {}; (cloud || []).forEach(function (e) { ids[String(e.id)] = 1; });
+    var ok = confirmed || ids;
+    var delSet = {}; (pdel || []).forEach(function (id) { delSet[String(id)] = 1; });
+    // 伺服器確認有了才從備份移除（Firestore 排隊中的寫入若被伺服器拒絕會被撤回，不能太早放掉）
+    var stillPend = (pending || []).filter(function (e) { return e && !ok[String(e.id)] && !delSet[String(e.id)]; });
+    var stillDel = (pdel || []).filter(function (id) { return ids[String(id)]; });
+    var list = (cloud || []).filter(function (e) { return !delSet[String(e.id)]; })
+      .concat(stillPend.filter(function (e) { return !ids[String(e.id)]; }));
+    return { list: list, pending: stillPend, pdel: stillDel,
+      retry: stillPend.filter(function (e) { return !ids[String(e.id)]; }), retryDel: stillDel.slice() };
+  }
+  var _inflight = {}, _toasted = {};
+  function _push(uid, rec) {
+    var s = S(); if (!s || !uid || !s.writeExpense) return;
+    var k = 'w' + rec.id; if (_inflight[k]) return; _inflight[k] = 1;
+    s.writeExpense(uid, rec).then(function () {
+      delete _inflight[k];
+      _pendWrite(uid, _pendRead(uid).filter(function (e) { return String(e.id) !== String(rec.id); }));
+      _blog('write ok ' + rec.id);
+    }).catch(function (e) {
+      delete _inflight[k];
+      _blog('write fail ' + rec.id + ' ' + _errOf(e));
+      if (!_toasted[rec.id] && window.toast) { _toasted[rec.id] = 1; toast('支出還沒上傳雲端（' + _errOf(e) + '），已存在手機、之後會自動重送'); }
+    });
+  }
+  function _pushDel(uid, id) {
+    var s = S(); if (!s || !uid || !s.deleteExpense) return;
+    var k = 'd' + id; if (_inflight[k]) return; _inflight[k] = 1;
+    s.deleteExpense(uid, id).then(function () {
+      delete _inflight[k];
+      _pdelWrite(uid, _pdelRead(uid).filter(function (x) { return String(x) !== String(id); }));
+      _blog('del ok ' + id);
+    }).catch(function (e) { delete _inflight[k]; _blog('del fail ' + id + ' ' + _errOf(e)); });
+  }
+  function _retryPending(uid, recs, dels) {
+    (recs || []).forEach(function (r) { _push(uid, r); });
+    (dels || []).forEach(function (id) { _pushDel(uid, id); });
+  }
+  // 未登入時記的（'local'）併進目前帳號的待上傳（id 換成 <uid>_...，避免雲端出現 local_ 前綴）
+  function _adoptLocal(uid) {
+    var loc = _pendRead(null); if (!loc.length || !uid) return;
+    var mine = _pendRead(uid);
+    loc.forEach(function (e) { var r = Object.assign({}, e); r.id = String(r.id).replace(/^local_/, uid + '_'); mine.push(r); });
+    _pendWrite(uid, mine); _pendWrite(null, []);
+  }
+
   function resetExpenseSync() {
     try { if (_unsubExp) _unsubExp(); } catch (_) {}
     _unsubExp = null; _expBound = false;
@@ -900,27 +969,30 @@
     var list = loadExp();
     list.push(rec);
     saveExp(list);                                   // 樂觀更新快取（離線也先看得到）
+    var pend = _pendRead(uid); pend.push(rec); _pendWrite(uid, pend);   // 待上傳備份：雲端確認前不被快照蓋掉
     _addOpen = false;
     // 若記到目前期間之外，把錨點移到那天才看得到（保持目前期間型態）
     if (!curInfo().inRange(day)) _anchor = day;
     render();
     if (window.toast) toast('已記錄支出 NT$ ' + nf(amt));
     // 推雲端（成功後 onSnapshot 會再回填一次，冪等）。離線／未登入就只留快取。
-    var s = S();
-    if (s && uid && s.writeExpense) { s.writeExpense(uid, rec).catch(function () {}); }
+    if (uid) _push(uid, rec); else _blog('add offline-login ' + id);
   }
   function delExp(id) {
     if (!confirm('刪除這筆支出？')) return;
     // 用字串比對：新 id 是字串、舊快取可能還是數字，String() 兩邊都吃得到。
     saveExp(loadExp().filter(function (e) { return String(e.id) !== String(id); }));   // 樂觀更新快取
     render();
-    var s = S(), uid = myUid();
-    if (s && uid && s.deleteExpense) { s.deleteExpense(uid, id).catch(function () {}); }
+    var uid = myUid();
+    // 還在待上傳的（沒上過雲）直接從備份拿掉；否則記成待刪，雲端確認前快照不會把它救回來
+    var pend = _pendRead(uid), had = pend.some(function (e) { return String(e.id) === String(id); });
+    if (had) _pendWrite(uid, pend.filter(function (e) { return String(e.id) !== String(id); }));
+    if (uid) { var pd = _pdelRead(uid); if (pd.indexOf(String(id)) < 0) pd.push(String(id)); _pdelWrite(uid, pd); _pushDel(uid, id); }
   }
 
   window.MaptripFinance = { open: open, close: close, shiftMonth: shiftMonth, tab: tab, toggleAdd: toggleAdd, pickCat: pickCat, saveAdd: saveAdd, delExp: delExp,
     setPeriod: setPeriod, shiftPeriod: shiftPeriod, copyAi: copyAi,   // 業績分析：期間切換＋複製給 AI（v1.1.468）
-    bindExpenseSync: bindExpenseSync, resetExpenseSync: resetExpenseSync,
+    bindExpenseSync: bindExpenseSync, resetExpenseSync: resetExpenseSync, _mergePending: _mergePending,
     CATS: CATS, CAT_MAP: CAT_MAP,   // 供 bookkeeper.js 沿用同一套支出分類（單一來源）
     monthReport: monthReport,       // 單一算錢來源：記帳者月報表與 finance 共用
     _analyzePickups: analyzePickups, _bucketIndexOf: bucketIndexOf, _pickName: pickName,

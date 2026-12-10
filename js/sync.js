@@ -446,10 +446,15 @@
   // cb 收到完整陣列；回傳 unsubscribe 函式。
   function listenExpenses(driverUid, cb) {
     if (!ready || !user) return function () {};
-    return db.collection('users').doc(driverUid).collection('expenses').onSnapshot(function (snap) {
-      var out = []; snap.forEach(function (doc) { var e = doc.data() || {}; e.id = doc.id; out.push(e); });
-      try { cb(out); } catch (_) {}
-    }, function () {});
+    // includeMetadataChanges：排隊中的寫入被伺服器確認時也通知（finance 據此放掉待上傳備份）。
+    return db.collection('users').doc(driverUid).collection('expenses').onSnapshot({ includeMetadataChanges: true }, function (snap) {
+      var out = [], confirmed = {}, fromCache = !!(snap.metadata && snap.metadata.fromCache);
+      snap.forEach(function (doc) {
+        var e = doc.data() || {}; e.id = doc.id; out.push(e);
+        if (!fromCache && !(doc.metadata && doc.metadata.hasPendingWrites)) confirmed[doc.id] = 1;
+      });
+      try { cb(out, { fromCache: fromCache, confirmed: confirmed }); } catch (_) {}
+    }, function (e) { log('expenses listen fail ' + (e && e.code)); try { if (window.__mtLog) window.__mtLog('expense:listen fail ' + (e && e.code)); } catch (_) {} });
   }
 
   // ===== 共享找客熱點 / 車隊（Phase 1，私人小圈）=====
