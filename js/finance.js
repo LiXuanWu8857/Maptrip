@@ -213,10 +213,13 @@
         if (t.cancelCollect) { var ca = t.fare || 0; cash += ca; card -= ca; return; }
         var f = t.fare || 0; fare += f; dist += t.totalDist || 0; trips++;
         var c = commissions && commissions[String(t.id)];
-        comm += (c && c.commission != null) ? c.commission : (t.commission || 0);
+        var tc = (c && c.commission != null) ? c.commission : (t.commission || 0);
+        comm += tc;
         disp += (c && c.dispatch != null) ? c.dispatch : (t.dispatch || 0);
         if (t.paymentMethod === 'card') card += f;
-        else if (t.paymentMethod === 'voucher') { card += f; voucher += f; }   // 紙本簽單：算進刷卡（voucher＝其中簽單）
+        else if (t.paymentMethod === 'voucher') {   // 紙本簽單：填了扣%＝車資−扣% 進現金（v1.1.480）；未填算進刷卡（voucher＝其中未結簽單）
+          if (tc > 0) cash += f - tc; else { card += f; voucher += f; }
+        }
         else cash += f;
         // 小費/加收（同一筆、付款方式可與主車資不同，例如刷卡車資＋現金小費）
         var tip = t.tip || 0;

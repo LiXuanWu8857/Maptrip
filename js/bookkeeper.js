@@ -179,6 +179,9 @@
       // 紙本簽單（算在刷卡）：整列紅框顯著標示（v1.1.443）
       '.bk-trow.voucher{border:2px solid #d93025;border-radius:8px;background:rgba(217,48,37,.07);margin:3px 0}' +
       '.bk-trow.voucher .p{color:#d93025;font-weight:700}' +
+      // 簽單填了扣%（已結清、改算現金）→ 藍框（v1.1.480）
+      '.bk-trow.voucher.vdone{border-color:#1a73e8;background:rgba(26,115,232,.07)}' +
+      '.bk-trow.voucher.vdone .p{color:#1a73e8}' +
       '.bk-trow.collect{background:rgba(142,91,42,.08);border-radius:8px;margin:3px 0;cursor:default}' +
       '.bk-trow.collect .p,.bk-trow.collect .f{color:#8e5b2a;font-weight:700}' +
       '.bk-trow .t{color:var(--bk-t2)}.bk-trow .p{color:var(--bk-muted);font-size:.74rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
@@ -588,7 +591,7 @@
         // 車資/付款：days 已由 _resolve 套用記帳者改過的值；改過的加標記
         var shownFare = t.fare || 0;
         var fareEdited = !!t._fareEd;
-        h += '<div class="bk-trow' + (filled ? '' : ' warn') + (t.paymentMethod === 'voucher' ? ' voucher' : '') + '" onclick="MaptripBookkeeper.edit(\'' + esc(idS) + '\')">' +
+        h += '<div class="bk-trow' + (filled ? '' : ' warn') + (t.paymentMethod === 'voucher' ? (comm > 0 ? ' voucher vdone' : ' voucher') : '') + '" onclick="MaptripBookkeeper.edit(\'' + esc(idS) + '\')">' +
           '<span class="t">' + fmtT(t.startTime) + (t._manual ? '<br><span class="man">手動</span>' : '') + '</span>' +
           '<span class="p' + (t._payEd ? ' edited' : '') + '">' + esc(pay) + '</span>' +
           '<span class="f' + (fareEdited ? ' edited' : '') + '">' + nf(shownFare) + _tipTag(t) + '</span>' +
@@ -840,22 +843,26 @@
   // 當日總結（供每日標題）：現金/刷卡各自加總、抽成/叫車、總計＝現金＋刷卡−抽成−叫車。
   // 現金/刷卡只算各自付款方式的車資（「其他/自用」不計）；抽成/叫車與逐趟顯示同口徑（commissions 優先）。
   function _daySummary(trips, commissions) {
-    var cash = 0, card = 0, voucher = 0, comm = 0, disp = 0, tips = 0;
+    var cash = 0, card = 0, voucher = 0, comm = 0, disp = 0, tips = 0, vComm = 0;
     (trips || []).forEach(function (t) {
       if (t.paymentMethod === 'other') return;   // 「其他/自用」不參與記帳
       if (t.cancelCollect) { var a = t.fare || 0; cash += a; card -= a; return; }   // 代收取消費：現金+a、刷卡−a（淨0，不計抽成/叫車）
       var c = (commissions && commissions[String(t.id)]) || {};
       var f = t.fare || 0;
+      var tc = c.commission != null ? c.commission : (t.commission || 0);
       if (t.paymentMethod === 'cash') cash += f;
       else if (t.paymentMethod === 'card') card += f;
-      else if (t.paymentMethod === 'voucher') { card += f; voucher += f; }   // 紙本簽單：算進刷卡（voucher＝其中簽單）
+      else if (t.paymentMethod === 'voucher') {
+        // 紙本簽單：填了扣%＝車資−扣% 進現金（v1.1.480；扣%已先扣掉 → vComm 記下，總計不重複扣）；未填算進刷卡
+        if (tc > 0) { cash += f - tc; vComm += tc; } else { card += f; voucher += f; }
+      }
       var tip = t.tip || 0;   // 小費/加收：依小費付款方式分流
       if (tip) { tips += tip; if ((t.tipMethod || 'cash') === 'card') card += tip; else cash += tip; }
-      comm += c.commission != null ? c.commission : (t.commission || 0);
+      comm += tc;
       disp += c.dispatch != null ? c.dispatch : (t.dispatch || 0);
     });
     // tip＝當日小費合計（已含在 cash/card 裡，僅供顯示「其中小費多少」）
-    return { cash: cash, card: card, voucher: voucher, comm: comm, disp: disp, tip: tips, total: cash + card - comm - disp };
+    return { cash: cash, card: card, voucher: voucher, comm: comm, disp: disp, tip: tips, total: cash + card + vComm - comm - disp };
   }
   // 「已完成紀錄」收折狀態：記在本機（依司機分開）。回傳/切換某日是否已完成（＝收折）。
   function _doneKey() { return 'bk_done_' + ((_view && _view.driverUid) || ''); }

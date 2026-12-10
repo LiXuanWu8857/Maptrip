@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.479';
+const APP_VERSION  = '1.1.480';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -1098,6 +1098,8 @@ function goHome() {
 // 心法：手指「起手的列」（touchstart target）永遠正確（真機黑盒子證實），故點按改由該列直接觸發，
 // 並 preventDefault 擋掉可能被 iOS 位移的原生 click；回饋高亮也加在正確那列。
 
+// 紙本簽單列 class：未填扣%＝紅框 voucher-row；填了扣%（>0，已算進現金）＝再加 voucher-done 改藍框（v1.1.480）
+function _voucherCls(t) { return t.paymentMethod === 'voucher' ? (t.commission > 0 ? ' voucher-row voucher-done' : ' voucher-row') : ''; }
 // 金額＝主體，用「字體顏色」分付款方式：現金=黑、刷卡=藍、簽單=紅、其他=灰
 function _payClass(pm) {
   return pm === 'card' ? 'amt-card' : pm === 'voucher' ? 'amt-voucher' : pm === 'other' ? 'amt-other' : 'amt-cash';
@@ -1154,7 +1156,7 @@ function renderTripSheet() {
     if (t.cancelCollect) return _collectRowHtml(t, `deleteTodayTrip(event,${todayTrips.indexOf(t)})`);
     const oi = todayTrips.indexOf(t);                // GPS 趟：用真實索引呼叫既有 handler
     return `
-    <div class="trip-row swipeable${t.paymentMethod === 'voucher' ? ' voucher-row' : ''}" data-row="t${i}">
+    <div class="trip-row swipeable${_voucherCls(t)}" data-row="t${i}">
       <div class="trip-actions">
         <button class="swa edit" onclick="editFare(event,${oi})"><span>✏</span><small>${(t.fare || t.paymentMethod === 'other') ? '編輯' : '金額'}</small></button>
         <button class="swa shot" onclick="captureTodayTripShot(event,${oi})"><span>📷</span><small>截圖</small></button>
@@ -1172,7 +1174,7 @@ function renderTripSheet() {
 // 手動紀錄列（記帳者補登；司機可刪、不可編、無地圖）。n＝顯示序號。
 function _manualRowHtml(t, n) {
   return `
-    <div class="trip-row swipeable manual-row${t.paymentMethod === 'voucher' ? ' voucher-row' : ''}">
+    <div class="trip-row swipeable manual-row${_voucherCls(t)}">
       <div class="trip-actions">
         <button class="swa del" onclick="deleteManualRow(event,'${String(t.id).replace(/'/g, "\\'")}')"><span>🗑</span><small>刪除</small></button>
       </div>
@@ -1811,7 +1813,7 @@ function renderHistorySheet(keepState) {
         if (t.cancelCollect) return sep + _collectRowHtml(t, `deleteHistoryTrip(event,'${day}',${(raw[day] || []).indexOf(t)})`);
         const oi = (raw[day] || []).indexOf(t);        // GPS 趟：用真實索引呼叫既有 handler
         return sep + `
-        <div class="trip-row swipeable${t.paymentMethod === 'voucher' ? ' voucher-row' : ''}" data-row="h${i}">
+        <div class="trip-row swipeable${_voucherCls(t)}" data-row="h${i}">
           <div class="trip-actions">
             <button class="swa edit" onclick="editHistoryFare(event,'${day}',${oi})"><span>✏</span><small>編輯</small></button>
             <button class="swa del" onclick="deleteHistoryTrip(event,'${day}',${oi})"><span>🗑</span><small>刪除</small></button>

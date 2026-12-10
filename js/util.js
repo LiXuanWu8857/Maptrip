@@ -66,7 +66,11 @@
       const f = t.fare || 0; total += f;
       if (t.paymentMethod === 'card') card += f;
       else if (t.paymentMethod === 'cash') cash += f;
-      else if (t.paymentMethod === 'voucher') { card += f; voucher += f; }   // 紙本簽單：算進刷卡（v1.1.443）；voucher＝其中簽單多少
+      else if (t.paymentMethod === 'voucher') {
+        // 紙本簽單：填了扣%（>0）＝已結清 → 車資扣掉扣% 算進現金（v1.1.480）；未填仍算進刷卡（v1.1.443），voucher＝其中未結簽單多少
+        const vc = t.commission || 0;
+        if (vc > 0) cash += f - vc; else { card += f; voucher += f; }
+      }
       // 小費/加收：計入總計，並依「小費付款方式」分流到刷卡/現金
       const tip = t.tip || 0;
       if (tip) { total += tip; if ((t.tipMethod || 'cash') === 'card') card += tip; else cash += tip; }

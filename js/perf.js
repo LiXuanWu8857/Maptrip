@@ -101,10 +101,13 @@
         if (t.cancelCollect) { var a = t.fare || 0; cash += a; card -= a; return; }   // 代收取消費：淨 0
         var f = t.fare || 0; fare += f; dist += t.totalDist || 0; trips++;
         var c = commissions && commissions[String(t.id)];
-        comm += (c && c.commission != null) ? c.commission : (t.commission || 0);
+        var tc = (c && c.commission != null) ? c.commission : (t.commission || 0);
+        comm += tc;
         disp += (c && c.dispatch != null) ? c.dispatch : (t.dispatch || 0);
         if (t.paymentMethod === 'card') card += f;
-        else if (t.paymentMethod === 'voucher') { card += f; voucher += f; }
+        else if (t.paymentMethod === 'voucher') {   // 與 monthReport 同口徑（v1.1.480）
+          if (tc > 0) cash += f - tc; else { card += f; voucher += f; }
+        }
         else cash += f;
         var tp = t.tip || 0; if (tp) { fare += tp; tip += tp; if ((t.tipMethod || 'cash') === 'card') card += tp; else cash += tp; }
       });
