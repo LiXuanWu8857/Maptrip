@@ -1,6 +1,6 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.486**（2026-12-11）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.487**（2026-12-11）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
@@ -578,6 +578,12 @@
   `mt_route_guide` 存 3 小時，WKWebView 被砍重開會接回。預約只有地址文字→`MaptripAddr.geocode`；行程中（已上車）跳過上車點。
   **限制**：OSRM 無路況，時間/路線可能與 Google 不同；背景時 JS 暫停不更新（回前景立即更新）。無語音。黑盒子 `route:start/ok/reroute/fail/arrive`。
   測試 scratchpad `test.js`（標準）＋`testgl.js`（向量）各 21/22 項全過零 pageerror。
+- **貼上地址帶路（v1.1.487）** `js/paste-route.js`（MaptripPasteRoute）：使用者想把 55688 下車點交給 MapTrip。**55688 的分享鍵是直接開 Google 地圖（帶座標）**，
+  MapTrip 攔不到 → 走剪貼簿：搜尋選單最上「📋 貼上地址帶路」＝點擊手勢內 `navigator.clipboard.readText()`（iOS 跳「貼上」），讀不到/查不到→輸入框長按貼上。
+  文字解析：座標/Google 長網址（`@lat,lng`、`q=`、`/search/lat,+lng`、`!3d!4d`）直接用；`maps.app.goo.gl` 短網址用 App 殼內建 **CapacitorHttp**
+  （原生 HTTP 繞過 CORS，取最終網址/內文找座標；瀏覽器版沒有→讀不到）；地址文字依序試 完整→逗號前→逗號後地標（加市名）→去門牌（Nominatim 台灣門牌常查不到）。
+  查到→地圖跳過去＋開 `MaptripNav` 選單；**`nav.js open(...,query)` 帶原始地址字串，Google/Apple 用地址導航（門牌準）**，MapTrip 路線用查到的座標。
+  未做：分享鍵捷徑 maptrip://route（**注意 native/AppDelegate.swift 會把任何非 end 的 maptrip:// 當成 start＝誤開行程**，要做需先改原生）。測試 scratchpad `paste.js` 16 項（std/gl）。
 - **藍點平滑移動（v1.1.485，顯示與紀錄分開）** `js/dot-glide.js`（MaptripDotGlide）：原本藍點每筆 GPS 瞬移＋地圖另跑 0.5 秒 panTo，
   兩套節奏不同步、GL 版朝車頭 setBearing（jumpTo）還會中斷 easeTo → 卡卡。改單一 rAF（≤30fps）：藍點在兩筆 GPS 間線性滑過去（時長＝實際定位間隔夾 400~1500ms），
   跟隨中每幀 `panTo(animate:false)` 貼著藍點；精度圈由 `_glideFrame` 跟顯示位置（3m 門檻不變）。護欄：目標離跟隨錨點 <3m 不動地圖（紅燈怠速靜止）、

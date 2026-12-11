@@ -12,7 +12,8 @@
     { k: 'parking',  icon: '🅿️', label: '停車場' },
     { k: 'store',    icon: '🏪', label: '便利商店' },
     { k: 'hospital', icon: '🏥', label: '醫院' },
-    { k: 'address',  icon: '📍', label: '搜尋地址' }
+    { k: 'address',  icon: '📍', label: '搜尋地址' },
+    { k: 'paste',    icon: '📋', label: '貼上地址帶路' }
   ];
 
   // 選單從「我的位置」FAB（bottom:64）那格起，最下面那顆（找客熱區）從該處長出、往上疊。
@@ -146,6 +147,7 @@
     close();
     if (kind === 'hotspot') { if (window.openHotspots) window.openHotspots(); }
     else if (kind === 'address') { if (window.MaptripAddr) window.MaptripAddr.open(); }
+    else if (kind === 'paste') { if (window.MaptripPasteRoute) window.MaptripPasteRoute.open(); }
     else if (window.MaptripNearby) window.MaptripNearby.run(kind);
   }
 

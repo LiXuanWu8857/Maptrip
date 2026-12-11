@@ -10,12 +10,13 @@
   'use strict';
 
   // ---- 純函式：組導航網址（供測試）----
-  function googleUrl(lat, lng) {
+  // query（選填）＝地址文字：有就讓 Google/Apple 自己查地址（台灣門牌比我們的免費地理編碼準，v1.1.487）
+  function googleUrl(lat, lng, query) {
     return 'https://www.google.com/maps/dir/?api=1&destination=' +
-           encodeURIComponent(lat + ',' + lng) + '&travelmode=driving';
+           encodeURIComponent(query || (lat + ',' + lng)) + '&travelmode=driving';
   }
-  function appleUrl(lat, lng) {
-    return 'https://maps.apple.com/?daddr=' + encodeURIComponent(lat + ',' + lng) + '&dirflg=d';
+  function appleUrl(lat, lng, query) {
+    return 'https://maps.apple.com/?daddr=' + encodeURIComponent(query || (lat + ',' + lng)) + '&dirflg=d';
   }
 
   var CSS =
@@ -85,16 +86,16 @@
   function _go(builder) {
     if (!_cur) return;
     var c = _cur;
-    if (builder) { try { window.open(builder(c.lat, c.lng), '_blank'); } catch (e) {} }
+    if (builder) { try { window.open(builder(c.lat, c.lng, c.query), '_blank'); } catch (e) {} }
     try { if (window.MaptripRoute) MaptripRoute.start({ lat: c.lat, lng: c.lng }, c.name); } catch (e) {}
     close();
   }
 
   // 開啟導航選單：name 目的地名稱、lat/lng 座標、note 選填備註（距離／廁所…）
-  function open(name, lat, lng, note) {
+  function open(name, lat, lng, note, query) {
     if (lat == null || lng == null) return;
     var d = _ensureDom();
-    _cur = { lat: lat, lng: lng, name: name || '' };
+    _cur = { lat: lat, lng: lng, name: name || '', query: query || '' };
     d.name.textContent = '導航到：' + (name || '這個地點');
     if (note) { d.note.textContent = note; d.note.style.display = 'block'; }
     else { d.note.textContent = ''; d.note.style.display = 'none'; }
