@@ -265,6 +265,9 @@
     '#mt-rg .sm{display:flex;gap:10px;align-items:baseline;background:rgba(255,255,255,.96);color:#1a1a1a;padding:6px 12px;font-size:13.5px;}' +
     '#mt-rg .sm b{font-size:15px;}#mt-rg .sm .eta{color:#188038;font-weight:700;}' +
     '#mt-rg .sm .nm{margin-left:auto;color:#666;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:45%;}' +
+    '#mt-rg .fin{display:none;width:100%;border:none;background:#d93025;color:#fff;font-size:16px;font-weight:700;' +
+      'padding:10px 12px;cursor:pointer;font-family:inherit;}' +
+    '#mt-rg.rec .fin{display:block;}' +
     '.mt-rg-destwrap{background:none;border:none;}.mt-rg-dest{font-size:22px;line-height:28px;text-align:center;' +
       'filter:drop-shadow(0 1px 2px rgba(0,0,0,.4));}' +
     '@media (prefers-color-scheme: dark){#mt-rg .sm{background:rgba(28,32,36,.96);color:#e8eaed;}' +
@@ -279,14 +282,16 @@
         '<div class="nd" id="mt-rg-nd"></div><div class="nt" id="mt-rg-nt"></div></div>' +
         '<button class="x" id="mt-rg-x" aria-label="結束路線">✕</button><div class="dots" id="mt-rg-dots"></div></div>' +
       '<div class="sm"><span><b id="mt-rg-rd"></b></span><span id="mt-rg-rt"></span>' +
-        '<span class="eta" id="mt-rg-eta"></span><span class="nm" id="mt-rg-nm"></span></div>';
+        '<span class="eta" id="mt-rg-eta"></span><span class="nm" id="mt-rg-nm"></span></div>' +
+      '<button class="fin" id="mt-rg-fin">✓ 完成行程</button>';
     document.body.appendChild(el);
     var d = {
       el: el, ar: el.querySelector('#mt-rg-ar'), nd: el.querySelector('#mt-rg-nd'), nt: el.querySelector('#mt-rg-nt'),
       rd: el.querySelector('#mt-rg-rd'), rt: el.querySelector('#mt-rg-rt'), eta: el.querySelector('#mt-rg-eta'),
       nm: el.querySelector('#mt-rg-nm'), x: el.querySelector('#mt-rg-x'), nx: el.querySelector('.nx'),
-      dots: el.querySelector('#mt-rg-dots')
+      dots: el.querySelector('#mt-rg-dots'), fin: el.querySelector('#mt-rg-fin')
     };
+    d.fin.addEventListener('click', function (e) { e.stopPropagation(); finishTrip(); });
     d.x.addEventListener('click', function (e) { e.stopPropagation(); stop(); });
     // v1.1.488 左右滑看後面的轉彎（像 Google 地圖）：左滑＝下一個、右滑＝回來；點一下＝看整條路線。
     var sx = null, sy = 0, swiped = false;
@@ -310,6 +315,7 @@
     if (!_st) return;
     var d = _ensureDom();
     d.el.classList.add('on');
+    d.el.classList.toggle('rec', _recording());
     d.nm.textContent = _st.name || '';
     if (!_st.route) {
       d.ar.textContent = _st.err ? '⚠' : '⏳';
@@ -368,6 +374,26 @@
     if (_st.offN >= OFF_N && !_busy && Date.now() - (_st.lastReroute || 0) > REROUTE_GAP_MS) _route('reroute');
     _trim(pr);
     _render(pr);
+    _turnLook(pr);
+  }
+
+  // v1.1.489 靠近路口放平看路口、直線路段 3D（使用者：「先跟 Google 一樣，後續再調」）。
+  // 下一個轉彎 ≤ NEAR_M 放平；過了路口（或下一個轉彎拉遠到 > FAR_M）回 3D。遲滯避免來回切。
+  var NEAR_M = 150, FAR_M = 250;
+  function turnFlat(prevFlat, nextIn, hasNext) {
+    if (!hasNext) return false;
+    if (nextIn <= NEAR_M) return true;
+    if (nextIn > FAR_M) return false;
+    return !!prevFlat;
+  }
+  function _turnLook(pr) {
+    var T = global.MaptripTilt;
+    if (!T || !T.setNavPitch || !global.MAPTRIP_GL || !_st) return;
+    if (_st.peekView) return;   // 正在看後面的路口：維持平面，不跟著切
+    var turning = !!(pr && pr.next && pr.next.type !== 'arrive');
+    var flatNow = turnFlat(_st._flat, pr ? pr.nextIn : 1e9, turning);
+    if (flatNow !== _st._flat) { _st._flat = flatNow; _log(flatNow ? 'flat' : 'tilt'); }
+    try { T.setNavPitch(flatNow ? 0 : null); } catch (_) {}
   }
 
   // 走過的路線不再畫：線從目前位置（投影點）開始。只在偏離時保留整條（等重算）。
@@ -392,8 +418,37 @@
     if (!_st || !_st.route) return;
     _st.peek = Math.max(0, (_st.peek || 0) + delta);
     if (_peekTimer) clearTimeout(_peekTimer);
-    if (_st.peek) _peekTimer = setTimeout(function () { if (_st) { _st.peek = 0; _render(_st._lastPr); } }, 12000);
+    if (_st.peek) _peekTimer = setTimeout(function () { if (_st) { _st.peek = 0; _render(_st._lastPr); _peekView(); } }, 12000);
     _render(_st._lastPr);
+    _peekView();
+  }
+
+  // v1.1.489 左滑看後面的轉彎時，地圖同時移到那個路口（平面）；回到下一個轉彎＝恢復跟隨目前位置。
+  var PEEK_ZOOM = 17;
+  function _getFollow() { try { return typeof autoFollow !== 'undefined' && !!autoFollow; } catch (_) { return false; } }
+  function _setFollow(on) { try { if (typeof setAutoFollow === 'function') setAutoFollow(on); } catch (_) {} }
+  function _peekView() {
+    var m = _map(); if (!m || !_st || !_st.route) return;
+    var pr = _st._lastPr, steps = _st.route.steps, k = _st.peek || 0;
+    var T = global.MaptripTilt;
+    if (k > 0 && pr && pr.nextIdx >= 0) {
+      var st = steps[Math.min(pr.nextIdx + k, steps.length - 1)];
+      var pt = st && _st.route.pts[st.i]; if (!pt) return;
+      if (!_st.peekView) { _st.peekView = { follow: _getFollow() }; _log('peek'); }
+      _setFollow(false);
+      if (T && T.setNavPitch && global.MAPTRIP_GL) { try { T.setNavPitch(0); } catch (_) {} }
+      var z = PEEK_ZOOM; try { z = Math.max(m.getZoom(), PEEK_ZOOM); } catch (_) {}
+      try { m.setView([pt.lat, pt.lng], z, { animate: true }); } catch (_) {}
+      return;
+    }
+    if (!_st.peekView) return;
+    var was = _st.peekView.follow; _st.peekView = null;
+    _turnLook(pr);
+    var pos = _pos();
+    if (was) {
+      _setFollow(true);
+      if (pos) { try { m.panTo([pos.lat, pos.lng], { animate: true, duration: 0.6 }); } catch (_) {} }
+    }
   }
 
   // v1.1.488 導航時隱藏地圖上已存的今日路線（app.js showTodayLayers；歷史檢視中不碰，交給它自己還原）
@@ -420,7 +475,26 @@
   function _navLookOff() {
     var T = global.MaptripTilt, mine = false;
     try { mine = localStorage.getItem(TILT_KEY) === '1'; localStorage.removeItem(TILT_KEY); } catch (_) {}
+    if (T && T.setNavPitch) { try { T.setNavPitch(null); } catch (_) {} }
     if (mine && T) { try { T.setEnabled(false); } catch (_) {} }
+  }
+
+  // v1.1.489 導航中「完成行程」：走原本結束流程（車資對話框）；車資存好 → 結束導航、離開導航模式。
+  function _recording() {
+    try { return typeof activeTrip !== 'undefined' && !!activeTrip; } catch (_) { return false; }
+  }
+  function finishTrip() {
+    if (!_st) return false;
+    if (!_recording()) { stop(); return false; }
+    _st.finPending = true;
+    _log('finish');
+    try { (global.MaptripRecorder && MaptripRecorder.endTrip ? MaptripRecorder.endTrip : global.endTrip)(); } catch (e) { _log('finish fail'); }
+    if (_dom) _dom.el.classList.remove('rec');
+    return true;
+  }
+  // recorder.finalizeSavedTrip 存好車資後呼叫
+  function onTripSaved() {
+    if (_st && _st.finPending) { _log('finish done'); stop(); }
   }
 
   // ---------- 對外 ----------
@@ -441,6 +515,7 @@
   function stop() {
     _seq++; _busy = false;
     var was = !!_st;
+    if (_st && _st.peekView && _st.peekView.follow) _setFollow(true);
     _st = null; _save(); _removeLayers();
     if (was) { _showSaved(); _navLookOff(); }
     if (_peekTimer) { clearTimeout(_peekTimer); _peekTimer = null; }
@@ -476,6 +551,7 @@
 
   global.MaptripRoute = {
     start: start, stop: stop, overview: overview, restore: restore, peek: peek,
+    finishTrip: finishTrip, onTripSaved: onTripSaved, turnFlat: turnFlat,
     active: function () { return !!_st; },
     _state: function () { return _st; },
     _tick: _tick,

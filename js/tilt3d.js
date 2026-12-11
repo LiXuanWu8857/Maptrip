@@ -48,7 +48,19 @@
 
   // 目前該有的傾斜角（純判斷，供測試）
   function desiredPitch(on, gl, browse, p) { return (on && gl && !browse) ? (p == null ? PITCH : p) : 0; }
-  function desired() { return desiredPitch(enabled, isGL(), browsing(), userPitch); }
+  function desired() {
+    // v1.1.489 導航模式暫時指定角度（靠近路口放平＝0）；歷史檢視仍一律平面
+    if (navPitch != null && isGL() && !browsing()) return navPitch;
+    return desiredPitch(enabled, isGL(), browsing(), userPitch);
+  }
+  var navPitch = null;
+  // 導航用：p＝角度（0＝平面）或 null（回到使用者設定）。只改畫面，不存設定。
+  function setNavPitch(p) {
+    var v = (p == null) ? null : clampPitch(p);
+    if (v === navPitch) return;
+    navPitch = v;
+    apply(true);
+  }
   // 雙指上下滑傾斜手勢：只在 3D 開＋非歷史檢視時啟用
   function gestureWanted(on, gl, browse) { return !!(on && gl && !browse); }
 
@@ -211,6 +223,8 @@
     init: init, start: start, toggle: toggle, setEnabled: setEnabled,
     flat: flat, sync: sync, apply: apply,
     isEnabled: function () { return enabled; },
+    setNavPitch: setNavPitch,
+    getNavPitch: function () { return navPitch; },
     getPitch: function () { return userPitch; },
     PITCH: PITCH, HOLD_MS: HOLD_MS,
     _desiredPitch: desiredPitch, _gestureWanted: gestureWanted, _clampPitch: clampPitch

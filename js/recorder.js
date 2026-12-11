@@ -309,6 +309,9 @@
     if (commission || dispatch) _pushCommission(trip.id, commission, dispatch);   // 抽成上雲
     updateTopBar();
 
+    // 導航中按「完成行程」→ 車資存好就結束導航（v1.1.489，邏輯在 js/route-guide.js）
+    try { global.MaptripRoute && global.MaptripRoute.onTripSaved && global.MaptripRoute.onTripSaved(trip); } catch (_) {}
+
     // 「結束收款後跳 55688」（v1.1.462，邏輯在 js/autonav.js）：現金／刷卡／簽單＋開關開＋前景才跳
     try { global.MaptripAutoNav && global.MaptripAutoNav.onTripEnd(paymentMethod); } catch (_) {}
 
