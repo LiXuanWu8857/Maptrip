@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.484';
+const APP_VERSION  = '1.1.485';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -69,7 +69,7 @@ let _mapTouching = 0;           // 手指目前在地圖上的數量（>0 時暫
 let _mapZooming = false;        // 縮放動畫進行中（期間不可改動線條，否則整條線會飛走）
 let _lineResyncPending = false; // 縮放/手勢期間累積的新點 → 結束後一次補畫
 let myHeading = null;           // 我的位置朝向（GPS 行進方向 / 羅盤），供方向光束用
-let _lastPanPos = null;         // 上次跟隨移動的位置（移動 <3m 不重跑跟隨動畫，省 GPU）
+let _lastAcc = null;            // 最新 GPS 精度（精度圓圈半徑；位置由 dot-glide 每幀提供）
 let _lastCircleAt = null;       // 上次精度圓圈的位置/精度（無實質變化不重畫）
 let activeSnapPending = false;
 let lastKnownPos = null;   // 上一個定位（GPS 無速度時用位移估速，見 onGpsUpdate）
@@ -480,6 +480,7 @@ function onGpsUpdate(pos) {
       iconSize: [60, 60], iconAnchor: [30, 30]
     });
     myDotMarker = L.marker([lat, lng], { icon, zIndexOffset: 1000 }).addTo(map);
+    MaptripDotGlide.jump(lat, lng);   // v1.1.485 藍點平滑：記下初始顯示位置
     accuracyCircle = L.circle([lat, lng], {
       radius: acc, color: '#4285F4', fillColor: '#4285F4',
       fillOpacity: 0.06, weight: 1, opacity: 0.25
@@ -489,25 +490,13 @@ function onGpsUpdate(pos) {
     // （旋轉被 autoFollow 擋著，否則預設朝車頭要等按定位鈕/開始記錄才生效）
     setAutoFollow(true);
   } else {
-    myDotMarker.setLatLng([lat, lng]);
-    // 精度圓圈：位置/精度沒有實質變化就不重畫（GL 模式每次更新都會觸發整張重繪）
-    if (!_lastCircleAt || haversine(_lastCircleAt, { lat, lng }) >= 3 ||
-        Math.abs((_lastCircleAt.acc || 0) - (acc || 0)) >= 3) {
-      _lastCircleAt = { lat, lng, acc };
-      accuracyCircle.setLatLng([lat, lng]).setRadius(acc);
-    }
+    _lastAcc = acc;
+    // v1.1.485 藍點平滑（顯示與紀錄分開）：藍點在兩筆 GPS 之間滑過去，跟隨中地圖每幀同步貼著藍點
+    // （取代原本「藍點瞬移＋另跑 0.5 秒 panTo」兩套節奏）。跟隨 3m 門檻、紅燈怠速地圖靜止都搬進 js/dot-glide.js。
+    // 精度圓圈跟著藍點顯示位置走（_glideFrame，3m 門檻不變）。
+    MaptripDotGlide.to(lat, lng);
   }
   updateMyHeadingArrow();
-
-  // 跟隨移動門檻：停等紅燈時 GPS 每秒仍回報、位置只抖 1~3m，若每筆都跑 0.5 秒
-  // 跟隨動畫，怠速時 GPU 全在做白工（發燙/卡頓主因之一）。移動 ≥3m 才跟隨，
-  // 真正行駛（≥3m/s）每秒必過門檻，跟隨體感完全不變；靜止時地圖完全靜止。
-  if (autoFollow && !_mapTouching && !inBrowsingMode()) {
-    if (!_lastPanPos || haversine(_lastPanPos, { lat, lng }) >= 3) {
-      _lastPanPos = { lat, lng };
-      map.panTo([lat, lng], { animate: true, duration: 0.5 });
-    }
-  }
 
   if (activeTrip) {
     // GPS 品質閘門已抽成模組 js/geo-gate.js（判準不變：精度>40m 或 相對上點瞬移>50 m/s 不記錄）。
@@ -907,6 +896,23 @@ MaptripOrient.init({
   getMapTouching: () => _mapTouching,
   getSoloSet: () => soloSet,
   getDayPreviewKey: () => dayPreviewKey
+});
+// 藍點平滑移動（v1.1.485）：js/dot-glide.js（只動顯示，不碰行程座標）
+function _glideFrame(p) {
+  if (!accuracyCircle) return;
+  const acc = _lastAcc;
+  // 精度圓圈：位置/精度沒有實質變化就不重畫（GL 模式每次更新都會觸發整張重繪）
+  if (!_lastCircleAt || haversine(_lastCircleAt, p) >= 3 ||
+      Math.abs((_lastCircleAt.acc || 0) - (acc || 0)) >= 3) {
+    _lastCircleAt = { lat: p.lat, lng: p.lng, acc };
+    accuracyCircle.setLatLng([p.lat, p.lng]).setRadius(acc);
+  }
+}
+MaptripDotGlide.init({
+  getMap: () => map,
+  getMarker: () => myDotMarker,
+  shouldFollow: () => autoFollow && !_mapTouching && !inBrowsingMode(),
+  onFrame: _glideFrame
 });
 // 3D 傾斜視角（長按定位＋指北針鈕切換，向量地圖限定）：js/tilt3d.js
 if (window.MaptripTilt) MaptripTilt.init({ getMap: () => map, isBrowsing: () => !!inBrowsingMode(), toast: (m) => toast(m) });

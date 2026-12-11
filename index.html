@@ -112,7 +112,7 @@ try {
 <link rel="manifest" href="manifest.json">
 <title>Maptrip 行程紀錄</title>
 <!-- index.html 版本：app.js 會比對此值，偵測到舊版 index 就自動重新整理 -->
-<script>window.INDEX_VERSION = '1.1.484';</script>
+<script>window.INDEX_VERSION = '1.1.485';</script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';"/>
 <!-- 防止 WKWebView 快取舊版：每次載入都帶時間戳，強制取得最新 CSS -->
@@ -550,6 +550,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 <script>document.write('<scr' + 'ipt src="js/sync-ui.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <!-- 地圖朝向/羅盤/方向光束（依賴注入 map 與 heading 狀態）：app.js 頂層 init，排在 app.js 之前 -->
 <script>document.write('<scr' + 'ipt src="js/orient.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
+<script>document.write('<scr' + 'ipt src="js/dot-glide.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <!-- 3D 傾斜視角（長按定位＋指北針鈕切換；向量地圖限定，歷史檢視一律平面）：app.js 頂層 init，排在 app.js 之前 -->
 <script>document.write('<scr' + 'ipt src="js/tilt3d.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <!-- GPS 高度黑盒子（橋上/橋下量測，獨立 ring，不動記錄/貼路/同步）：排在 app.js 之前 -->
