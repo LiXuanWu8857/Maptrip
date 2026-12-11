@@ -1,6 +1,6 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.483**（2026-12-11）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.484**（2026-12-11）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
@@ -42,7 +42,7 @@
 ## 功能總覽（最新狀態）
 
 - **行程記錄**：手動開始/結束（自動彈窗已停用 AUTO_PROMPTS=false）；背景 GPS
-  （@capacitor-community/background-geolocation）；GPS 品質閘門（精度>40m、瞬移>50m/s 不記錄）
+  （@capacitor-community/background-geolocation）；GPS 品質閘門（精度>40m、瞬移>50m/s 不記錄）；**靜止抖動過濾（v1.1.484，`geo-gate.js isStillJitter`）**：GPS 速度<2 m/s 且離上一個已記錄點<精度×1.5（夾 8~20m；停等中遲滯放大到 20m）→ 不記錄不畫線，根治停紅燈路口小圈＋停等假里程；只動原始收點，snap.js 不動
 - **鎖定畫面/動態島**：Live Activity（native/LiveActivityPlugin）即時顯示時間/里程，
   `maptrip://start|end` URL 一鍵開始/結束；Android 浮動視窗對應
 - **貼路（snap）**：OSRM 公開伺服器。`/match` 自適應降階取樣 95→60→40→25

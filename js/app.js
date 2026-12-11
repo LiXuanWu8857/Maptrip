@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.483';
+const APP_VERSION  = '1.1.484';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -514,7 +514,13 @@ function onGpsUpdate(pos) {
     // 都市峽谷/高架反射會產生亂飄點；過濾掉的點也不畫進即時折線，畫面與存檔一致（藍點仍照常移動）。
     const last = activeTrip.coords.at(-1);
 
-    if (MaptripGeoGate.accept({ lat, lng, accuracy: acc, t: Date.now() }, last).accept) {
+    // v1.1.484 靜止抖動過濾：停紅燈時（GPS 速度 <2 m/s 且離上一個記錄點不到 精度×1.5（8~20m））
+    // 不記錄也不畫線 → 路口不再出現小圈/鋸齒，停等也不再灌假里程。判準見 geo-gate.js isStillJitter。
+    const _still = MaptripGeoGate.isStillJitter({ lat, lng, accuracy: acc }, last,
+      (speed != null && speed >= 0) ? speed : null, activeTrip._stillRun > 0);
+    activeTrip._stillRun = _still ? (activeTrip._stillRun || 0) + 1 : 0;
+
+    if (!_still && MaptripGeoGate.accept({ lat, lng, accuracy: acc, t: Date.now() }, last).accept) {
       // 每次 GPS 更新都延伸折線（畫面即時跟隨軌跡）。
       // 縮放/手勢期間先不畫（否則整條線會飛走），結束後 resyncLiveLine 一次補上
       if (_mapZooming || _mapTouching) _lineResyncPending = true;
