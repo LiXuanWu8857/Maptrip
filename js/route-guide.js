@@ -156,14 +156,14 @@
     var along = route.cum[best] + segLen * bt;
     var segDur = route.dur[best + 1] - route.dur[best];
     var doneDur = route.dur[best] + segDur * bt;
-    var next = null;
-    for (var s = 0; s < route.steps.length; s++) if (route.steps[s].at > along + 5) { next = route.steps[s]; break; }
+    var next = null, nextIdx = -1;
+    for (var s = 0; s < route.steps.length; s++) if (route.steps[s].at > along + 5) { next = route.steps[s]; nextIdx = s; break; }
     var a = route.pts[best], b = route.pts[best + 1];
     return {
       seg: best, off: bd, at: { lat: a.lat + (b.lat - a.lat) * bt, lng: a.lng + (b.lng - a.lng) * bt },
       remain: Math.max(0, route.total - along),
       remainDur: Math.max(0, route.totalDur - doneDur),
-      next: next, nextIn: next ? Math.max(0, next.at - along) : 0
+      next: next, nextIdx: nextIdx, along: along, nextIn: next ? Math.max(0, next.at - along) : 0
     };
   }
 
@@ -256,6 +256,10 @@
     '#mt-rg .nd{font-size:19px;font-weight:700;line-height:1.15;}' +
     '#mt-rg .nt{font-size:14px;line-height:1.25;opacity:.95;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
     '#mt-rg .tx{flex:1;min-width:0;}' +
+    '#mt-rg .nx.peek{background:#5f6368;}' +
+    '#mt-rg .dots{position:absolute;left:0;right:0;bottom:3px;text-align:center;font-size:0;line-height:0;pointer-events:none;}' +
+    '#mt-rg .dots i{display:inline-block;width:5px;height:5px;border-radius:50%;background:rgba(255,255,255,.45);margin:0 2px;}' +
+    '#mt-rg .dots i.on{background:#fff;}' +
     '#mt-rg .x{position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none;border:none;color:#fff;' +
       'font-size:20px;width:34px;height:34px;cursor:pointer;opacity:.9;}' +
     '#mt-rg .sm{display:flex;gap:10px;align-items:baseline;background:rgba(255,255,255,.96);color:#1a1a1a;padding:6px 12px;font-size:13.5px;}' +
@@ -273,17 +277,31 @@
     el.innerHTML =
       '<div class="nx"><div class="ar" id="mt-rg-ar">⬆</div><div class="tx">' +
         '<div class="nd" id="mt-rg-nd"></div><div class="nt" id="mt-rg-nt"></div></div>' +
-        '<button class="x" id="mt-rg-x" aria-label="結束路線">✕</button></div>' +
+        '<button class="x" id="mt-rg-x" aria-label="結束路線">✕</button><div class="dots" id="mt-rg-dots"></div></div>' +
       '<div class="sm"><span><b id="mt-rg-rd"></b></span><span id="mt-rg-rt"></span>' +
         '<span class="eta" id="mt-rg-eta"></span><span class="nm" id="mt-rg-nm"></span></div>';
     document.body.appendChild(el);
     var d = {
       el: el, ar: el.querySelector('#mt-rg-ar'), nd: el.querySelector('#mt-rg-nd'), nt: el.querySelector('#mt-rg-nt'),
       rd: el.querySelector('#mt-rg-rd'), rt: el.querySelector('#mt-rg-rt'), eta: el.querySelector('#mt-rg-eta'),
-      nm: el.querySelector('#mt-rg-nm'), x: el.querySelector('#mt-rg-x')
+      nm: el.querySelector('#mt-rg-nm'), x: el.querySelector('#mt-rg-x'), nx: el.querySelector('.nx'),
+      dots: el.querySelector('#mt-rg-dots')
     };
     d.x.addEventListener('click', function (e) { e.stopPropagation(); stop(); });
-    el.addEventListener('click', function () { overview(); });
+    // v1.1.488 左右滑看後面的轉彎（像 Google 地圖）：左滑＝下一個、右滑＝回來；點一下＝看整條路線。
+    var sx = null, sy = 0, swiped = false;
+    function down(x, y) { sx = x; sy = y; swiped = false; }
+    function up(x, y) {
+      if (sx == null) return;
+      var dx = x - sx, dy = y - sy; sx = null;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) { swiped = true; peek(dx < 0 ? 1 : -1); }
+    }
+    d.nx.style.touchAction = 'pan-y';
+    d.nx.addEventListener('touchstart', function (e) { var t = e.touches[0]; down(t.clientX, t.clientY); }, { passive: true });
+    d.nx.addEventListener('touchend', function (e) { var t = e.changedTouches[0]; up(t.clientX, t.clientY); });
+    d.nx.addEventListener('mousedown', function (e) { down(e.clientX, e.clientY); });
+    d.nx.addEventListener('mouseup', function (e) { up(e.clientX, e.clientY); });
+    el.addEventListener('click', function () { if (swiped) { swiped = false; return; } overview(); });
     _dom = d;
     return d;
   }
@@ -301,14 +319,28 @@
       return;
     }
     if (!pr) return;
-    if (pr.next) {
+    _st._lastPr = pr;
+    var steps = _st.route.steps, k = _st.peek || 0;
+    var shownIdx = pr.nextIdx >= 0 ? Math.min(pr.nextIdx + k, steps.length - 1) : -1;
+    if (pr.nextIdx >= 0 && k > shownIdx - pr.nextIdx) k = _st.peek = shownIdx - pr.nextIdx;
+    d.nx.classList.toggle('peek', k > 0);
+    // 圓點：目前看的是第幾個轉彎（最多畫 8 點）
+    var left = pr.nextIdx >= 0 ? steps.length - pr.nextIdx : 0, nDots = Math.min(left, 8);
+    d.dots.innerHTML = nDots > 1 ? new Array(nDots + 1).join('<i></i>') : '';
+    if (nDots > 1) { var on = d.dots.children[Math.min(k, nDots - 1)]; if (on) on.className = 'on'; }
+    if (k > 0 && shownIdx >= 0) {
+      var st = steps[shownIdx];
+      d.ar.textContent = st.arrow;
+      d.nd.textContent = fmtDist(Math.max(0, st.at - pr.along));
+      d.nt.textContent = st.text;
+    } else if (pr.next) {
       d.ar.textContent = pr.next.arrow;
       d.nd.textContent = fmtDist(pr.nextIn);
       d.nt.textContent = pr.next.text;
     } else {
       d.ar.textContent = '🏁'; d.nd.textContent = fmtDist(pr.remain); d.nt.textContent = '抵達目的地';
     }
-    if (_st.offN >= OFF_N || _busy) { d.nt.textContent = '已偏離路線，重新規劃中…'; }
+    if ((_st.offN >= OFF_N || _busy) && !k) { d.nt.textContent = '已偏離路線，重新規劃中…'; }
     d.rd.textContent = '剩 ' + fmtDist(pr.remain);
     d.rt.textContent = '約 ' + fmtMin(pr.remainDur);
     d.eta.textContent = fmtClock(Date.now() + pr.remainDur * 1000) + ' 到';
@@ -316,6 +348,7 @@
 
   function _tick() {
     if (!_st) return;
+    _hideSaved();
     if (Date.now() - _st.t0 > TTL_MS) { stop(); return; }
     var pos = _pos();
     if (!_st.route) {
@@ -353,6 +386,43 @@
     _timer = setInterval(function () { if (!document.hidden) _tick(); }, TICK_MS);
   }
 
+  // 看後面第幾個轉彎（delta +1 下一個、-1 回來）；12 秒沒動作自動回到「下一個轉彎」
+  var _peekTimer = null;
+  function peek(delta) {
+    if (!_st || !_st.route) return;
+    _st.peek = Math.max(0, (_st.peek || 0) + delta);
+    if (_peekTimer) clearTimeout(_peekTimer);
+    if (_st.peek) _peekTimer = setTimeout(function () { if (_st) { _st.peek = 0; _render(_st._lastPr); } }, 12000);
+    _render(_st._lastPr);
+  }
+
+  // v1.1.488 導航時隱藏地圖上已存的今日路線（app.js showTodayLayers；歷史檢視中不碰，交給它自己還原）
+  function _browsing() { try { return typeof inBrowsingMode === 'function' && !!inBrowsingMode(); } catch (_) { return false; } }
+  function _todayMode_() { try { return typeof _todayMode !== 'undefined' ? _todayMode : null; } catch (_) { return null; } }
+  function _hideSaved() {
+    if (_browsing() || typeof global.showTodayLayers !== 'function') return;
+    if (_todayMode_() === 'normal') { try { global.showTodayLayers(false); } catch (_) {} }
+  }
+  function _showSaved() {
+    if (_browsing() || typeof global.showTodayLayers !== 'function') return;
+    if (_todayMode_() === 'hidden') { try { global.showTodayLayers(true); } catch (_) {} }
+  }
+
+  // v1.1.488 導航模式外觀（使用者：「像 Google 導航時改變地圖顯示型態」）：向量地圖自動 3D 傾斜，結束還原。
+  // 原本就開 3D 的人不動；原本沒開的，結束時關回去（狀態記在 mt_route_tilt，WKWebView 被砍重開也能還原）。
+  var TILT_KEY = 'mt_route_tilt';
+  function _navLookOn() {
+    var T = global.MaptripTilt;
+    if (!T || !global.MAPTRIP_GL || T.isEnabled()) return;
+    try { localStorage.setItem(TILT_KEY, '1'); } catch (_) {}
+    try { T.setEnabled(true); } catch (_) {}
+  }
+  function _navLookOff() {
+    var T = global.MaptripTilt, mine = false;
+    try { mine = localStorage.getItem(TILT_KEY) === '1'; localStorage.removeItem(TILT_KEY); } catch (_) {}
+    if (mine && T) { try { T.setEnabled(false); } catch (_) {} }
+  }
+
   // ---------- 對外 ----------
   // stops：[{lat,lng}]（最後一個是目的地，其餘是途經點）或單一 {lat,lng}
   function start(stops, name) {
@@ -363,14 +433,17 @@
     if (!stops.length) return false;
     _removeLayers(); _seq++; _busy = false;
     _st = { stops: stops, name: name || '', route: null, t0: Date.now(), seg: 0, offN: 0, lastReroute: 0, err: '' };
-    _save(); _render(); _startTimer();
+    _save(); _render(); _startTimer(); _hideSaved(); _navLookOn();
     _log('start ' + stops.length);
     _route('start');
     return true;
   }
   function stop() {
     _seq++; _busy = false;
+    var was = !!_st;
     _st = null; _save(); _removeLayers();
+    if (was) { _showSaved(); _navLookOff(); }
+    if (_peekTimer) { clearTimeout(_peekTimer); _peekTimer = null; }
     if (_timer) { clearInterval(_timer); _timer = null; }
     if (_dom) _dom.el.classList.remove('on');
   }
@@ -402,7 +475,7 @@
   if (document.readyState === 'complete') _boot(); else global.addEventListener('load', _boot);
 
   global.MaptripRoute = {
-    start: start, stop: stop, overview: overview, restore: restore,
+    start: start, stop: stop, overview: overview, restore: restore, peek: peek,
     active: function () { return !!_st; },
     _state: function () { return _st; },
     _tick: _tick,

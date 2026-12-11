@@ -301,10 +301,13 @@
       apps.map(function (a) {
         return '<button class="nb" data-app="' + _esc(a.id) + '"><span class="ico">' + a.icon + '</span><b>' + _esc(a.name) + '</b></button>';
       }).join('') +
+      // v1.1.488 使用者：開始後的選單多一個「搜尋地址並導航」（查到 → MapTrip 畫路線＋選 Google/Apple）
+      (phase !== 'end' && global.MaptripAddr ? '<button class="nb" data-search="1"><span class="ico">🔍</span><b>搜尋地址並導航</b></button>' : '') +
       '<button class="cx" data-x="1">不用，留在 MapTrip</button></div>';
     _picker.onclick = function (e) {
       var b = e.target.closest ? e.target.closest('button') : null; if (!b) return;
       if (b.getAttribute('data-x')) { close(); return; }
+      if (b.getAttribute('data-search')) { close(); try { global.MaptripAddr.open({ nav: true }); } catch (_) {} return; }
       var id = b.getAttribute('data-app'); if (!id) return;
       close(); launch(id);
     };

@@ -66,8 +66,13 @@
     return _dom;
   }
 
-  function open() {
+  // opts.nav＝查到後直接開導航選單（「開始」後選單的「搜尋地址並導航」，v1.1.488）
+  var _navMode = false;
+  function open(opts) {
+    _navMode = !!(opts && opts.nav);
     var d = _ensure();
+    d.input.placeholder = _navMode ? '要導航去哪？輸入地址或地點' : '輸入地址或地點名稱…';
+    d.go.textContent = _navMode ? '導航' : '搜尋';
     d.bd.classList.add('on'); d.box.classList.add('on');
     try { d.input.focus(); } catch (_) {}
   }
@@ -98,6 +103,7 @@
       close();
       var m = gmap();
       if (m) { try { m.setView([lat, lng], 16); } catch (_) { try { m.panTo([lat, lng]); } catch (e) {} } }
+      if (_navMode && window.MaptripNav) { MaptripNav.open(name, lat, lng, '', q); return; }   // 導航模式不放紅標（路線有 🏁）
       dropMarker(lat, lng, name);
       say('已跳到：' + name + '（點紅色標記可導航）');
     }).catch(function () { _busy = false; say('搜尋失敗，稍後再試'); });
