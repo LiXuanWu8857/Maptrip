@@ -20,7 +20,28 @@
   -->
   <div class="wrap">
     <div class="dot"></div>
-    <div>正在載入 Maptrip…<br><small>請確認網路連線</small></div>
+    <div id="msg">正在載入 Maptrip…<br><small>請確認網路連線</small></div>
   </div>
+  <script>
+  // 離線備援頁（capacitor.config.json server.errorPath）：遠端主頁載入失敗時才會看到。
+  // 每 3 秒探測一次 GitHub Pages，一連上就自動跳回線上 App（同 origin，資料都在），不用手動重開。
+  (function () {
+    var URL_ = 'https://lixuanwu8857.github.io/Maptrip/';
+    var msg = document.getElementById('msg');
+    var n = 0, going = false;
+    function tryGo() {
+      if (going) return;
+      n++;
+      if (n > 1) msg.innerHTML = '目前沒有網路，連上後會自動開啟<br><small>已重試 ' + (n - 1) + ' 次</small>';
+      fetch(URL_ + 'version.json?probe=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { if (r && r.ok) { going = true; location.replace(URL_); } })
+        .catch(function () {});
+    }
+    tryGo();
+    setInterval(tryGo, 3000);
+    window.addEventListener('online', tryGo);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) tryGo(); });
+  })();
+  </script>
 </body>
 </html>

@@ -4,9 +4,11 @@
   "webDir": "www",
   "server": {
     "url": "https://lixuanwu8857.github.io/Maptrip/",
-    "cleartext": false
+    "cleartext": false,
+    "errorPath": "index.html"
   },
   "ios": {
-    "contentInset": "never"
+    "contentInset": "never",
+    "limitsNavigationsToAppBoundDomains": true
   }
 }

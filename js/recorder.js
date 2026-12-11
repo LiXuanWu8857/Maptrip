@@ -437,6 +437,8 @@
       }).catch(() => {});
     } catch (_) {}
     toast('已接回記錄中的行程');
+    // 黑盒子：記下中斷多久（App 被砍／離線開不起來期間 GPS 不會記錄，接回後第一點會直線相連）
+    try { global.__mtLog && global.__mtLog('rec resume gap ' + Math.round((Date.now() - (s.savedAt || Date.now())) / 1000) + 's'); } catch (_) {}
   }
 
   // 浮窗數字鍵盤按「確定/略過」後：把車資補進「已落盤」的那趟並貼路

@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.481';
+const APP_VERSION  = '1.1.482';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -2644,7 +2644,10 @@ function boot() {
   } catch (_) {}
   try {
     window.__mtLog && window.__mtLog('boot ok v' + APP_VERSION + ' ' + (window.MAPTRIP_GL ? 'gl' : 'lf')
-      + (activeTrip ? ' rec' : ''));
+      + (activeTrip ? ' rec' : '')
+      // SW 狀態（離線開啟能力診斷）：none＝這個環境沒有 SW（iOS App 未設 App-Bound Domains），
+      // on＝已由 SW 接管（離線可開），off＝支援但尚未接管（首次安裝）
+      + (!('serviceWorker' in navigator) ? ' sw:none' : (navigator.serviceWorker.controller ? ' sw:on' : ' sw:off')));
   } catch (_) {}
 }
 

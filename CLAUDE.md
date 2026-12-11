@@ -1,6 +1,6 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.481**（2026-12-10）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.482**（2026-12-11）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
@@ -632,6 +632,8 @@
   **資料面**：離線紀錄本就先存本機 TripStore（同 origin）＋localStorage 備份，sync onAuth/syncDays 連網自動推雲 → 只要 App 開得起來就會補上，不能換 origin（否則變孤島）。
   測試 `swoffline.js` 6 項（真實 sw.js：SW 接管、mt-cache 存入、離線取快取資源 200、**離線冷開新頁導覽 serve 到 index＝非白畫面**、未快取資源離線失敗對照）全過零 pageerror。
   **Phase 2 待辦（根治，需接 Xcode）**：改「機身本地載入（固定 origin `capacitor://localhost`）＋背景 OTA 自我更新」—— 平常載入機身副本（離線一定開、資料一條龍），背景抓 gh-pages 最新版下次開機換上（保留免重打包）。需把完整 App 打包進 `www/`（目前只是轉圈 stub）＋原生 WKWebView 載入本地＋更新器。
+- **離線開啟真正根因（v1.1.482，2026-12-11 使用者回報沒網路開不起來）**：iOS WKWebView **沒設 App-Bound Domains 就沒有 Service Worker**（`navigator.serviceWorker` undefined）→ Phase 1 的 sw.js 在 App 內從未生效，只在 Safari/Playwright 有效。
+  修法＝`capacitor.config.json` `ios.limitsNavigationsToAppBoundDomains:true`＋`server.errorPath`＋Info.plist `WKAppBoundDomains`（需使用者 Xcode sync+Run）；`www/index.html` 備援頁每 3 秒探測、連上自動跳回。黑盒子 `boot ok … sw:none|off|on` 驗證是否生效、`rec resume gap Ns` 記中斷。詳見 `docs/離線開啟-Phase2-AppBound.md`。
 - `js/gl-compat.js` GL 全路徑保險：maplibregl 缺失→默默 return（index 驗 `MAPTRIP_GL`
   未設就走標準）；WebGL 探測失敗→return；Map 建構 throw→記 jsfail＋safeReload；
   webglcontextlost 5 秒未復原→safeReload；3D 建築（fill-extrusion）隱藏省記憶體；
