@@ -7,13 +7,20 @@
  * 歷史檢視（單趟預覽／整日預覽／回放）一律平面：進入前 flat() 立刻放平（在 fitBounds 之前，
  * 免得事後放平打斷 fit 動畫）；離開後 sync() 延後一拍依狀態還原。
  * 設定記在 localStorage `maptrip_tilt3d`（'1'＝開），預設關。
+ * v1.1.483：3D 開著時「雙指同時上下滑」調整傾斜角（像 Google 地圖）＝MapLibre 內建 touchPitch，
+ *   只在 3D 開＋非歷史檢視時啟用（平面模式維持原本雙指縮放/旋轉，不會誤傾斜）。
+ *   touchPitch 啟動時 MapLibre 會擋住同時的平移；縮放/旋轉手勢（雙指拉開/轉動）不會被判成傾斜。
+ *   使用者調好的角度存 `maptrip_tilt3d_pitch`，之後開 3D／離開歷史檢視都回到這個角度。
  * 依賴注入：init({getMap, isBrowsing, toast})；map 是 gl-compat 的 GlMap（.gl＝maplibregl.Map）。
  * ============================================================= */
 (function (global) {
   'use strict';
 
   var KEY = 'maptrip_tilt3d';
-  var PITCH = 50;          // 傾斜角度（度）；MapLibre 預設 maxPitch 60
+  var PITCH = 50;          // 預設傾斜角度（度）；MapLibre 預設 maxPitch 60
+  var PITCH_KEY = 'maptrip_tilt3d_pitch';
+  var MIN_KEEP = 10;       // 存下的角度小於此（幾乎放平）→ 下次開 3D 改回預設，免得「開了卻看不出 3D」
+  var MAX_PITCH = 60;
   var HOLD_MS = 550;       // 長按門檻
   var MOVE_PX = 10;        // 長按中手指移動超過＝取消（當成拖/捲）
   var ctx = { getMap: function () { return null; }, isBrowsing: function () { return false; }, toast: null };
@@ -21,7 +28,15 @@
   var suppressClickUntil = 0, lastTouchAt = 0;
   var holdTimer = null, sx = 0, sy = 0;
 
+  var userPitch = PITCH;    // 使用者用雙指調過的角度
+
   try { enabled = localStorage.getItem(KEY) === '1'; } catch (_) {}
+  try {
+    var sp = parseFloat(localStorage.getItem(PITCH_KEY));
+    if (isFinite(sp)) userPitch = clampPitch(sp);
+  } catch (_) {}
+
+  function clampPitch(p) { return Math.max(0, Math.min(MAX_PITCH, Math.round(p))); }
 
   function glMap() {
     try { var m = ctx.getMap(); return (m && m.gl && typeof m.gl.setPitch === 'function') ? m.gl : null; }
@@ -32,11 +47,39 @@
   function say(msg) { try { (ctx.toast || global.toast)(msg); } catch (_) {} }
 
   // 目前該有的傾斜角（純判斷，供測試）
-  function desiredPitch(on, gl, browse) { return (on && gl && !browse) ? PITCH : 0; }
-  function desired() { return desiredPitch(enabled, isGL(), browsing()); }
+  function desiredPitch(on, gl, browse, p) { return (on && gl && !browse) ? (p == null ? PITCH : p) : 0; }
+  function desired() { return desiredPitch(enabled, isGL(), browsing(), userPitch); }
+  // 雙指上下滑傾斜手勢：只在 3D 開＋非歷史檢視時啟用
+  function gestureWanted(on, gl, browse) { return !!(on && gl && !browse); }
+
+  function updateGesture(forceOff) {
+    var g = glMap(); if (!g || !g.touchPitch) return;
+    var want = !forceOff && gestureWanted(enabled, isGL(), browsing());
+    try {
+      if (want && !g.touchPitch.isEnabled()) g.touchPitch.enable();
+      else if (!want && g.touchPitch.isEnabled()) g.touchPitch.disable();
+    } catch (_) {}
+  }
+
+  // 使用者手勢結束（有 originalEvent＝手指造成，不是程式的 easeTo/setPitch）→ 記住角度
+  function bindPitchEnd() {
+    var g = glMap(); if (!g || g._mtPitchBound) return;   // 綁在地圖實例上（換引擎重建地圖會重綁）
+    g._mtPitchBound = true;
+    g.on('pitchend', function (e) {
+      if (!e || !e.originalEvent) return;
+      if (!enabled || browsing()) return;
+      try {
+        userPitch = clampPitch(g.getPitch());
+        localStorage.setItem(PITCH_KEY, String(userPitch));
+        global.__mtLog && global.__mtLog('tilt3d:pitch ' + userPitch);
+      } catch (_) {}
+    });
+  }
 
   function apply(animate) {
     var g = glMap(); if (!g) return;
+    bindPitchEnd();
+    updateGesture();
     var want = desired(), cur = 0;
     try { cur = g.getPitch(); } catch (_) {}
     if (Math.abs(cur - want) < 0.5) return;
@@ -56,6 +99,7 @@
   // 進歷史檢視前呼叫：立刻放平（在 fitBounds 前，不打斷後續動畫）
   function flat() {
     var g = glMap(); if (!g) return;
+    updateGesture(true);
     try { if (g.getPitch() > 0.5) g.setPitch(0); } catch (_) {}
   }
   // 離開歷史檢視／狀態可能變化後：延後一拍再依狀態決定（呼叫端同步設好狀態後才判斷）
@@ -77,6 +121,7 @@
 
   function setEnabled(on) {
     enabled = !!on;
+    if (enabled && userPitch < MIN_KEEP) userPitch = PITCH;   // 上次幾乎放平 → 重開時回預設角度
     try { localStorage.setItem(KEY, enabled ? '1' : '0'); } catch (_) {}
     updateBadge();
     apply(true);
@@ -87,7 +132,7 @@
     setEnabled(!enabled);
     try { if (navigator.vibrate) navigator.vibrate(30); } catch (_) {}
     if (enabled && browsing()) say('3D 視角 開（看歷史時維持平面）');
-    else say(enabled ? '3D 視角 開' : '3D 視角 關');
+    else say(enabled ? '3D 視角 開（雙指同時上下滑可調角度）' : '3D 視角 關');
     try { global.__mtLog && global.__mtLog('tilt3d:' + (enabled ? 'on' : 'off')); } catch (_) {}
   }
 
@@ -166,7 +211,8 @@
     init: init, start: start, toggle: toggle, setEnabled: setEnabled,
     flat: flat, sync: sync, apply: apply,
     isEnabled: function () { return enabled; },
+    getPitch: function () { return userPitch; },
     PITCH: PITCH, HOLD_MS: HOLD_MS,
-    _desiredPitch: desiredPitch
+    _desiredPitch: desiredPitch, _gestureWanted: gestureWanted, _clampPitch: clampPitch
   };
 })(window);
