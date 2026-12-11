@@ -241,6 +241,31 @@
     var b = get(id); if (!b) return;
     var cur = (global.__mtLive && __mtLive.pos) ? { lat: __mtLive.pos.lat, lng: __mtLive.pos.lng } : null;
     try { global.open(_navUrl(b, cur), '_blank'); } catch (_) {}
+    try { _startRoute(b); } catch (_) {}
+  }
+  // v1.1.486：MapTrip 內同時畫路線（MaptripRoute）。站點有座標就用；只有地址文字＝先 Nominatim 查座標。
+  function _startRoute(b) {
+    if (!global.MaptripRoute) return;
+    var stops = [];
+    if (_has(b.pickup)) stops.push(b.pickup);
+    _destsOf(b).forEach(function (d) { stops.push(d); });
+    if (!stops.length) return;
+    var last = stops[stops.length - 1];
+    var name = (last && last.text) || '預約目的地';
+    var geo = global.MaptripAddr && MaptripAddr.geocode;
+    Promise.all(stops.map(function (pt) {
+      if (pt.lat != null && pt.lng != null) return Promise.resolve({ lat: +pt.lat, lng: +pt.lng });
+      if (!geo || !pt.text) return Promise.resolve(null);
+      return geo(pt.text).then(function (arr) {
+        var r = arr && arr[0]; return r ? { lat: +r.lat, lng: +r.lon } : null;
+      }, function () { return null; });
+    })).then(function (pts) {
+      // 已上車（行程中）的預約：上車點不用再去
+      var onboard = false; try { onboard = _activeIdNow() === b.id; } catch (_) {}
+      if (onboard && _has(b.pickup)) pts = pts.slice(1);
+      pts = pts.filter(Boolean);
+      if (pts.length) MaptripRoute.start(pts, name);
+    });
   }
   function call(id) {
     var b = get(id); if (!b || !b.phone) { _toast('沒有電話號碼'); return; }

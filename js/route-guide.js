@@ -1,0 +1,413 @@
+// ===== App 內路線預覽（MaptripRoute，v1.1.486）=====
+// 使用者需求（2026-12-11）：導航交給 Google，但想在 MapTrip 裡也「看得到導航」：
+//   地圖上畫出到目的地的路線＋上方橫幅顯示「下一個轉彎／剩餘公里／剩餘分鐘／預計到達」。
+// 做法：
+//   - 路線來源＝OSRM 公開伺服器 /route（貼路已在用；免費免金鑰）。沒有即時路況 → 時間以 Google 為準。
+//   - 進度：每 2 秒讀 __mtLive.pos（不碰 app.js 的 GPS 熱路徑），投影到路線上算剩餘距離/時間/下一步。
+//   - 偏離路線（離路線 >60m 連續 3 次）→ 重算（最少隔 20 秒）。到達 60m 內 → 收掉。
+//   - App 在背景時 iOS 暫停 JS ＝不更新；回前景立刻更新一次。
+//   - 存 localStorage（3 小時內有效），WKWebView 被系統砍掉重開後接回。
+// 入口：MaptripNav（地圖點位／搜尋地址／附近）與 MaptripBooking.navigate（預約卡）在跳 Google 時順便呼叫 start()。
+(function () {
+  'use strict';
+  var global = window;
+
+  var OSRM = 'https://router.project-osrm.org/route/v1/driving/';
+  var KEY = 'mt_route_guide';
+  var TTL_MS = 3 * 3600 * 1000;
+  var TICK_MS = 2000;
+  var OFF_M = 60, OFF_N = 3, REROUTE_GAP_MS = 20000, ARRIVE_M = 60;
+
+  // ---------- 純函式 ----------
+  var R = 6371000;
+  function dist(a, b) {
+    var p1 = a.lat * Math.PI / 180, p2 = b.lat * Math.PI / 180;
+    var dp = p2 - p1, dl = (b.lng - a.lng) * Math.PI / 180;
+    var h = Math.sin(dp / 2) * Math.sin(dp / 2) + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) * Math.sin(dl / 2);
+    return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  }
+  // 點 p 投影到線段 a-b（區域平面近似）→ { t:0..1, d:公尺 }
+  function projSeg(p, a, b) {
+    var k = Math.cos(p.lat * Math.PI / 180);
+    var ax = a.lng * k, ay = a.lat, bx = b.lng * k, by = b.lat, px = p.lng * k, py = p.lat;
+    var dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+    var t = L2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / L2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    var q = { lat: a.lat + (b.lat - a.lat) * t, lng: a.lng + (b.lng - a.lng) * t };
+    return { t: t, d: dist(p, q) };
+  }
+
+  function fmtDist(m) {
+    m = Math.max(0, m || 0);
+    if (m < 1000) return (m < 100 ? Math.round(m / 10) * 10 : Math.round(m / 50) * 50) + ' 公尺';
+    return (m < 10000 ? (Math.round(m / 100) / 10).toFixed(1) : Math.round(m / 1000)) + ' 公里';
+  }
+  function fmtMin(s) {
+    var m = Math.max(1, Math.round((s || 0) / 60));
+    if (m < 60) return m + ' 分';
+    return Math.floor(m / 60) + ' 小時 ' + (m % 60) + ' 分';
+  }
+  function fmtClock(ms) {
+    var d = new Date(ms);
+    var h = d.getHours(), mi = d.getMinutes();
+    return (h < 10 ? '0' : '') + h + ':' + (mi < 10 ? '0' : '') + mi;
+  }
+
+  var MOD = {
+    'uturn': '迴轉', 'sharp right': '向右急轉', 'right': '右轉', 'slight right': '靠右',
+    'straight': '直行', 'slight left': '靠左', 'left': '左轉', 'sharp left': '向左急轉'
+  };
+  function _road(step) {
+    var n = (step && step.name) || '', r = (step && step.ref) || '';
+    if (n && r && n.indexOf(r) < 0) return n + '（' + r + '）';
+    return n || r || '';
+  }
+  // OSRM step → 中文指示（短句）
+  function instruction(step) {
+    if (!step || !step.maneuver) return '';
+    var m = step.maneuver, type = m.type || '', mod = MOD[m.modifier] || '';
+    var road = _road(step), to = road ? ' ' + road : '';
+    var dest = step.destinations ? String(step.destinations).split(',')[0].trim() : '';
+    switch (type) {
+      case 'depart': return road ? '沿' + to + ' 出發' : '出發';
+      case 'arrive': return '抵達目的地';
+      case 'merge': return '匯入' + (to || ' 主線');
+      case 'on ramp': return (m.modifier && /left/.test(m.modifier) ? '靠左' : m.modifier && /right/.test(m.modifier) ? '靠右' : '') +
+                              '上匝道' + (dest ? ' 往' + dest : to);
+      case 'off ramp': return (m.modifier && /left/.test(m.modifier) ? '靠左' : '靠右') + '下匝道' + (dest ? ' 往' + dest : to);
+      case 'fork': return '岔路' + (m.modifier && /left/.test(m.modifier) ? '靠左' : '靠右') + (dest ? ' 往' + dest : to);
+      case 'roundabout': case 'rotary':
+        return '進入圓環' + (m.exit ? '，第 ' + m.exit + ' 個出口' : '') + (road ? ' 往' + road : '');
+      case 'exit roundabout': case 'exit rotary': return '駛出圓環' + to;
+      case 'continue': case 'new name':
+        if (!mod || mod === '直行') return '繼續直行' + to;
+        return mod + to;
+      default: // turn, end of road, notification, roundabout turn
+        return (mod || '繼續') + to;
+    }
+  }
+  function arrow(step) {
+    var m = step && step.maneuver; if (!m) return '⬆';
+    if (m.type === 'arrive') return '🏁';
+    if (m.type === 'roundabout' || m.type === 'rotary') return '⟳';
+    var mod = m.modifier || '';
+    if (mod === 'uturn') return '↩';
+    if (/left/.test(mod)) return mod === 'slight left' ? '↖' : '←';
+    if (/right/.test(mod)) return mod === 'slight right' ? '↗' : '→';
+    return '⬆';
+  }
+
+  // OSRM 回應 → 內部路線模型 { pts:[{lat,lng}], cum:[m], dur:[s 累計], total, totalDur, steps:[{i,text,arrow,at}] }
+  function parseRoute(json) {
+    var rt = json && json.routes && json.routes[0];
+    if (!rt || !rt.geometry || !rt.geometry.coordinates || rt.geometry.coordinates.length < 2) return null;
+    var pts = rt.geometry.coordinates.map(function (c) { return { lat: c[1], lng: c[0] }; });
+    var cum = [0];
+    for (var i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i - 1], pts[i]));
+    var total = cum[cum.length - 1];
+    var totalDur = +rt.duration || 0;
+    // 每點累計時間：用 annotation.duration（有就用），否則按距離比例
+    var durA = [];
+    var ann = [];
+    (rt.legs || []).forEach(function (lg) { if (lg.annotation && lg.annotation.duration) ann = ann.concat(lg.annotation.duration); });
+    if (ann.length === pts.length - 1) {
+      durA.push(0); for (var j = 0; j < ann.length; j++) durA.push(durA[j] + (+ann[j] || 0));
+      if (!totalDur) totalDur = durA[durA.length - 1];
+    } else {
+      for (var k = 0; k < pts.length; k++) durA.push(total > 0 ? totalDur * cum[k] / total : 0);
+    }
+    // 轉彎點：找每個 maneuver.location 在路線上的最近點（往前搜尋、單調遞增）
+    var steps = [], from = 0;
+    (rt.legs || []).forEach(function (lg) {
+      (lg.steps || []).forEach(function (st) {
+        if (!st.maneuver || !st.maneuver.location) return;
+        var loc = { lat: st.maneuver.location[1], lng: st.maneuver.location[0] };
+        var best = from, bd = Infinity;
+        for (var q = from; q < pts.length; q++) {
+          var d = dist(loc, pts[q]);
+          if (d < bd) { bd = d; best = q; }
+          if (bd < 1 && q > from + 2) break;
+        }
+        from = best;
+        if (st.maneuver.type === 'depart') return;
+        // 途經點的 arrive（非最後一段）改成「抵達途經點」
+        steps.push({ i: best, at: cum[best], text: instruction(st), arrow: arrow(st), type: st.maneuver.type });
+      });
+    });
+    // 中途 arrive 換字
+    for (var s = 0; s < steps.length - 1; s++) if (steps[s].type === 'arrive') { steps[s].text = '抵達途經點'; steps[s].arrow = '📍'; }
+    return { pts: pts, cum: cum, dur: durA, total: total, totalDur: totalDur, steps: steps };
+  }
+
+  // 目前位置在路線上的進度。hint＝上次的段索引（只在附近搜尋＋全段後備，避免來回路線跳錯段）
+  function progress(route, pos, hint) {
+    if (!route || !pos) return null;
+    var n = route.pts.length, best = -1, bd = Infinity, bt = 0;
+    function scan(a, b) {
+      for (var i = Math.max(0, a); i < Math.min(n - 1, b); i++) {
+        var r = projSeg(pos, route.pts[i], route.pts[i + 1]);
+        if (r.d < bd) { bd = r.d; best = i; bt = r.t; }
+      }
+    }
+    if (hint != null && hint >= 0) scan(hint - 3, hint + 60);
+    if (best < 0 || bd > OFF_M) scan(0, n - 1);
+    if (best < 0) return null;
+    var segLen = route.cum[best + 1] - route.cum[best];
+    var along = route.cum[best] + segLen * bt;
+    var segDur = route.dur[best + 1] - route.dur[best];
+    var doneDur = route.dur[best] + segDur * bt;
+    var next = null;
+    for (var s = 0; s < route.steps.length; s++) if (route.steps[s].at > along + 5) { next = route.steps[s]; break; }
+    var a = route.pts[best], b = route.pts[best + 1];
+    return {
+      seg: best, off: bd, at: { lat: a.lat + (b.lat - a.lat) * bt, lng: a.lng + (b.lng - a.lng) * bt },
+      remain: Math.max(0, route.total - along),
+      remainDur: Math.max(0, route.totalDur - doneDur),
+      next: next, nextIn: next ? Math.max(0, next.at - along) : 0
+    };
+  }
+
+  function buildUrl(from, stops) {
+    var cs = [from].concat(stops).map(function (p) { return (+p.lng).toFixed(6) + ',' + (+p.lat).toFixed(6); }).join(';');
+    return OSRM + cs + '?overview=full&geometries=geojson&steps=true&annotations=duration';
+  }
+
+  // ---------- 狀態 ----------
+  var _st = null;      // { stops:[{lat,lng}], name, route, t0, seg, offN, lastReroute }
+  var _timer = null, _busy = false, _dom = null, _line = null, _lineBg = null, _destMk = null, _seq = 0;
+
+  function _log(m) { try { if (typeof global.__mtLog === 'function') global.__mtLog('route:' + m); } catch (_) {} }
+  function _toast(m) { try { if (global.toast) global.toast(m); } catch (_) {} }
+  function _map() { return global.__mtLive && global.__mtLive.map; }
+  function _pos() { var p = global.__mtLive && global.__mtLive.pos; return (p && p.lat != null) ? { lat: p.lat, lng: p.lng } : null; }
+
+  function _save() {
+    try {
+      if (!_st) { localStorage.removeItem(KEY); return; }
+      localStorage.setItem(KEY, JSON.stringify({ stops: _st.stops, name: _st.name, t0: _st.t0 }));
+    } catch (_) {}
+  }
+
+  function _fetch(from) {
+    var url = buildUrl(from, _st.stops);
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 15000);
+    var opt = {}; if (ctrl) opt.signal = ctrl.signal;
+    return fetch(url, opt).then(function (r) {
+      clearTimeout(timer); if (!r || !r.ok) throw new Error('http' + (r && r.status)); return r.json();
+    }, function (e) { clearTimeout(timer); throw e; });
+  }
+
+  function _route(reason) {
+    if (!_st || _busy) return Promise.resolve(false);
+    var from = _pos();
+    if (!from) { _render(); return Promise.resolve(false); }
+    _busy = true; _st.lastReroute = Date.now();
+    var seq = ++_seq;
+    return _fetch(from).then(function (json) {
+      _busy = false;
+      if (!_st || seq !== _seq) return false;
+      var rt = parseRoute(json);
+      if (!rt) { _log('noroute ' + (json && json.code)); _st.err = '找不到路線'; _render(); return false; }
+      _st.route = rt; _st.seg = 0; _st.offN = 0; _st.err = '';
+      _log((reason || 'ok') + ' ' + Math.round(rt.total) + 'm');
+      _draw(); _tick();
+      return true;
+    }).catch(function (e) {
+      _busy = false;
+      if (!_st || seq !== _seq) return false;
+      _log('fail ' + String(e && e.message || e).slice(0, 40));
+      _st.err = '路線服務暫時連不上'; _render();
+      return false;
+    });
+  }
+
+  function _removeLayers() {
+    var m = _map();
+    [_line, _lineBg, _destMk].forEach(function (l) { if (l && m) { try { m.removeLayer(l); } catch (_) {} } });
+    _line = _lineBg = _destMk = null;
+  }
+  function _draw() {
+    var m = _map(); if (!m || !global.L || !_st || !_st.route) return;
+    var lls = _st.route.pts.map(function (p) { return [p.lat, p.lng]; });
+    if (_line) { try { _lineBg.setLatLngs(lls); _line.setLatLngs(lls); } catch (_) {} }
+    else {
+      try {
+        _lineBg = L.polyline(lls, { color: '#ffffff', weight: 9, opacity: 0.9, interactive: false }).addTo(m);
+        _line = L.polyline(lls, { color: '#1a73e8', weight: 6, opacity: 0.9, interactive: false }).addTo(m);
+      } catch (_) {}
+    }
+    if (!_destMk) {
+      var d = _st.stops[_st.stops.length - 1];
+      try {
+        var icon = L.divIcon({ className: 'mt-rg-destwrap', html: '<div class="mt-rg-dest">🏁</div>', iconSize: [28, 28], iconAnchor: [14, 26] });
+        _destMk = L.marker([d.lat, d.lng], { icon: icon }).addTo(m);
+      } catch (_) {}
+    }
+  }
+
+  var CSS =
+    '#mt-rg{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top,0px) + 90px);z-index:17;' +
+      'max-width:520px;margin:0 auto;display:none;border-radius:14px;overflow:hidden;' +
+      'box-shadow:0 4px 16px rgba(0,0,0,.22);font-family:inherit;}' +
+    '#mt-rg.on{display:block;}' +
+    '#mt-rg .nx{display:flex;align-items:center;gap:10px;background:#1a73e8;color:#fff;padding:9px 40px 9px 12px;position:relative;}' +
+    '#mt-rg .ar{font-size:28px;line-height:1;min-width:30px;text-align:center;}' +
+    '#mt-rg .nd{font-size:19px;font-weight:700;line-height:1.15;}' +
+    '#mt-rg .nt{font-size:14px;line-height:1.25;opacity:.95;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
+    '#mt-rg .tx{flex:1;min-width:0;}' +
+    '#mt-rg .x{position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none;border:none;color:#fff;' +
+      'font-size:20px;width:34px;height:34px;cursor:pointer;opacity:.9;}' +
+    '#mt-rg .sm{display:flex;gap:10px;align-items:baseline;background:rgba(255,255,255,.96);color:#1a1a1a;padding:6px 12px;font-size:13.5px;}' +
+    '#mt-rg .sm b{font-size:15px;}#mt-rg .sm .eta{color:#188038;font-weight:700;}' +
+    '#mt-rg .sm .nm{margin-left:auto;color:#666;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:45%;}' +
+    '.mt-rg-destwrap{background:none;border:none;}.mt-rg-dest{font-size:22px;line-height:28px;text-align:center;' +
+      'filter:drop-shadow(0 1px 2px rgba(0,0,0,.4));}' +
+    '@media (prefers-color-scheme: dark){#mt-rg .sm{background:rgba(28,32,36,.96);color:#e8eaed;}' +
+      '#mt-rg .sm .nm{color:#9aa0a6;}#mt-rg .sm .eta{color:#81c995;}}';
+
+  function _ensureDom() {
+    if (_dom) return _dom;
+    var st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+    var el = document.createElement('div'); el.id = 'mt-rg';
+    el.innerHTML =
+      '<div class="nx"><div class="ar" id="mt-rg-ar">⬆</div><div class="tx">' +
+        '<div class="nd" id="mt-rg-nd"></div><div class="nt" id="mt-rg-nt"></div></div>' +
+        '<button class="x" id="mt-rg-x" aria-label="結束路線">✕</button></div>' +
+      '<div class="sm"><span><b id="mt-rg-rd"></b></span><span id="mt-rg-rt"></span>' +
+        '<span class="eta" id="mt-rg-eta"></span><span class="nm" id="mt-rg-nm"></span></div>';
+    document.body.appendChild(el);
+    var d = {
+      el: el, ar: el.querySelector('#mt-rg-ar'), nd: el.querySelector('#mt-rg-nd'), nt: el.querySelector('#mt-rg-nt'),
+      rd: el.querySelector('#mt-rg-rd'), rt: el.querySelector('#mt-rg-rt'), eta: el.querySelector('#mt-rg-eta'),
+      nm: el.querySelector('#mt-rg-nm'), x: el.querySelector('#mt-rg-x')
+    };
+    d.x.addEventListener('click', function (e) { e.stopPropagation(); stop(); });
+    el.addEventListener('click', function () { overview(); });
+    _dom = d;
+    return d;
+  }
+
+  function _render(pr) {
+    if (!_st) return;
+    var d = _ensureDom();
+    d.el.classList.add('on');
+    d.nm.textContent = _st.name || '';
+    if (!_st.route) {
+      d.ar.textContent = _st.err ? '⚠' : '⏳';
+      d.nd.textContent = _st.err || '規劃路線中…';
+      d.nt.textContent = _st.err ? '會自動再試；導航以 Google 為準' : (_pos() ? '' : '等待 GPS 定位');
+      d.rd.textContent = ''; d.rt.textContent = ''; d.eta.textContent = '';
+      return;
+    }
+    if (!pr) return;
+    if (pr.next) {
+      d.ar.textContent = pr.next.arrow;
+      d.nd.textContent = fmtDist(pr.nextIn);
+      d.nt.textContent = pr.next.text;
+    } else {
+      d.ar.textContent = '🏁'; d.nd.textContent = fmtDist(pr.remain); d.nt.textContent = '抵達目的地';
+    }
+    if (_st.offN >= OFF_N || _busy) { d.nt.textContent = '已偏離路線，重新規劃中…'; }
+    d.rd.textContent = '剩 ' + fmtDist(pr.remain);
+    d.rt.textContent = '約 ' + fmtMin(pr.remainDur);
+    d.eta.textContent = fmtClock(Date.now() + pr.remainDur * 1000) + ' 到';
+  }
+
+  function _tick() {
+    if (!_st) return;
+    if (Date.now() - _st.t0 > TTL_MS) { stop(); return; }
+    var pos = _pos();
+    if (!_st.route) {
+      _render();
+      if (pos && !_busy && Date.now() - (_st.lastReroute || 0) > REROUTE_GAP_MS) _route('retry');
+      return;
+    }
+    if (!pos) { _render(progress(_st.route, _st.route.pts[0], 0)); return; }
+    var dest = _st.stops[_st.stops.length - 1];
+    if (dist(pos, dest) < ARRIVE_M) { _toast('🏁 已到達：' + (_st.name || '目的地')); _log('arrive'); stop(); return; }
+    var pr = progress(_st.route, pos, _st.seg);
+    if (!pr) return;
+    _st.seg = pr.seg;
+    // 已經過的途經點 → 從 stops 拿掉（重算時不要繞回去）
+    while (_st.stops.length > 1 && dist(pos, _st.stops[0]) < ARRIVE_M) _st.stops.shift(), _save();
+    if (pr.off > OFF_M) _st.offN++; else _st.offN = 0;
+    if (_st.offN >= OFF_N && !_busy && Date.now() - (_st.lastReroute || 0) > REROUTE_GAP_MS) _route('reroute');
+    _trim(pr);
+    _render(pr);
+  }
+
+  // 走過的路線不再畫：線從目前位置（投影點）開始。只在偏離時保留整條（等重算）。
+  function _trim(pr) {
+    if (!_line || !_st || !_st.route || pr.off > OFF_M) return;
+    var key = pr.seg + ':' + Math.round(pr.remain / 10);
+    if (key === _st._trimKey) return;
+    _st._trimKey = key;
+    var lls = [[pr.at.lat, pr.at.lng]];
+    for (var i = pr.seg + 1; i < _st.route.pts.length; i++) lls.push([_st.route.pts[i].lat, _st.route.pts[i].lng]);
+    try { _lineBg.setLatLngs(lls); _line.setLatLngs(lls); } catch (_) {}
+  }
+
+  function _startTimer() {
+    if (_timer) return;
+    _timer = setInterval(function () { if (!document.hidden) _tick(); }, TICK_MS);
+  }
+
+  // ---------- 對外 ----------
+  // stops：[{lat,lng}]（最後一個是目的地，其餘是途經點）或單一 {lat,lng}
+  function start(stops, name) {
+    if (!stops) return false;
+    if (!Array.isArray(stops)) stops = [stops];
+    stops = stops.filter(function (p) { return p && isFinite(+p.lat) && isFinite(+p.lng); })
+                 .map(function (p) { return { lat: +p.lat, lng: +p.lng }; });
+    if (!stops.length) return false;
+    _removeLayers(); _seq++; _busy = false;
+    _st = { stops: stops, name: name || '', route: null, t0: Date.now(), seg: 0, offN: 0, lastReroute: 0, err: '' };
+    _save(); _render(); _startTimer();
+    _log('start ' + stops.length);
+    _route('start');
+    return true;
+  }
+  function stop() {
+    _seq++; _busy = false;
+    _st = null; _save(); _removeLayers();
+    if (_timer) { clearInterval(_timer); _timer = null; }
+    if (_dom) _dom.el.classList.remove('on');
+  }
+  function overview() {
+    var m = _map(); if (!m || !_st || !_st.route || !global.L) return;
+    var lls = _st.route.pts.map(function (p) { return [p.lat, p.lng]; });
+    var pos = _pos(); if (pos) lls.push([pos.lat, pos.lng]);
+    try { m.fitBounds(L.latLngBounds(lls), { paddingTopLeft: [40, 260], paddingBottomRight: [70, 150] }); } catch (_) {}
+  }
+  function restore() {
+    try {
+      var s = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (!s || !s.stops || !s.stops.length || Date.now() - (s.t0 || 0) > TTL_MS) { localStorage.removeItem(KEY); return false; }
+      start(s.stops, s.name);
+      if (_st) { _st.t0 = s.t0; _save(); }
+      return true;
+    } catch (_) { return false; }
+  }
+
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && _st) setTimeout(_tick, 300); });
+  // 開機後（地圖/定位就緒）接回上次的路線
+  function _boot() {
+    var tries = 0;
+    var iv = setInterval(function () {
+      tries++;
+      if (_map() || tries > 30) { clearInterval(iv); if (_map()) restore(); }
+    }, 1000);
+  }
+  if (document.readyState === 'complete') _boot(); else global.addEventListener('load', _boot);
+
+  global.MaptripRoute = {
+    start: start, stop: stop, overview: overview, restore: restore,
+    active: function () { return !!_st; },
+    _state: function () { return _st; },
+    _tick: _tick,
+    // 純函式（測試用）
+    parseRoute: parseRoute, progress: progress, instruction: instruction, fmtDist: fmtDist,
+    fmtMin: fmtMin, buildUrl: buildUrl, dist: dist
+  };
+})();

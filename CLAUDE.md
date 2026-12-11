@@ -1,6 +1,6 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.485**（2026-12-11）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.486**（2026-12-11）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
@@ -571,6 +571,13 @@
   時薪＝總計/工時。`_monthWorkDays` 純函式僅 fallback 用。
 - **台灣道路標誌**：gl-compat 內建（國道梅花、省道盾、縣道、快速道路），
   校準工具 `MaptripTwShields.sample`
+- **App 內路線預覽（v1.1.486，使用者要「在 MapTrip 也看得到導航」）** `js/route-guide.js`（MaptripRoute）：按導航（`nav.js` 地圖點位/搜尋地址/附近、
+  `booking.js navigate` 預約卡）照常跳 Google/Apple，同時 OSRM `/route`（steps+annotations，免金鑰）畫藍線＋🏁，上方橫幅（safe+90px，在衛星/單行道鈕下方）
+  顯示下一個轉彎（中文指示 `instruction()`，距離）＋剩餘公里/分鐘/預計到達。nav 選單多「只在 MapTrip 看路線」（不跳外部）。每 2 秒讀 `__mtLive.pos`
+  （**不碰 onGpsUpdate 熱路徑**），走過的線會修掉；偏離 >60m 連 3 次→重算（≥20 秒間隔）；到達 60m 內收掉；點橫幅＝看整條、✕＝結束；
+  `mt_route_guide` 存 3 小時，WKWebView 被砍重開會接回。預約只有地址文字→`MaptripAddr.geocode`；行程中（已上車）跳過上車點。
+  **限制**：OSRM 無路況，時間/路線可能與 Google 不同；背景時 JS 暫停不更新（回前景立即更新）。無語音。黑盒子 `route:start/ok/reroute/fail/arrive`。
+  測試 scratchpad `test.js`（標準）＋`testgl.js`（向量）各 21/22 項全過零 pageerror。
 - **藍點平滑移動（v1.1.485，顯示與紀錄分開）** `js/dot-glide.js`（MaptripDotGlide）：原本藍點每筆 GPS 瞬移＋地圖另跑 0.5 秒 panTo，
   兩套節奏不同步、GL 版朝車頭 setBearing（jumpTo）還會中斷 easeTo → 卡卡。改單一 rAF（≤30fps）：藍點在兩筆 GPS 間線性滑過去（時長＝實際定位間隔夾 400~1500ms），
   跟隨中每幀 `panTo(animate:false)` 貼著藍點；精度圈由 `_glideFrame` 跟顯示位置（3m 門檻不變）。護欄：目標離跟隨錨點 <3m 不動地圖（紅燈怠速靜止）、

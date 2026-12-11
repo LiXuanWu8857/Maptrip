@@ -42,7 +42,7 @@
       '#mt-nav button.cx{color:#9aa0a6;}}';
 
   var _dom = null;   // { bd, sheet, name, gBtn, aBtn }
-  var _cur = null;   // { lat, lng }
+  var _cur = null;   // { lat, lng, name }
 
   function _ensureDom() {
     if (_dom) return _dom;
@@ -57,6 +57,7 @@
         '<p class="sub">要用哪個 App 導航到這裡？</p>' +
         '<button class="nb" id="mt-nav-g"><span class="ico">🟢</span><b>Google 地圖</b></button>' +
         '<button class="nb" id="mt-nav-a"><span class="ico">🍎</span><b>Apple 地圖</b></button>' +
+        '<button class="nb" id="mt-nav-m"><span class="ico">🗺️</span><b>只在 MapTrip 看路線</b></button>' +
         '<button class="cx" id="mt-nav-x">取消</button>' +
       '</div>';
     document.body.appendChild(bd);
@@ -68,19 +69,24 @@
       note: sheet.querySelector('#mt-nav-note'),
       gBtn: sheet.querySelector('#mt-nav-g'),
       aBtn: sheet.querySelector('#mt-nav-a'),
+      mBtn: sheet.querySelector('#mt-nav-m'),
       xBtn: sheet.querySelector('#mt-nav-x')
     };
     bd.addEventListener('click', close);
     d.xBtn.addEventListener('click', close);
     d.gBtn.addEventListener('click', function () { _go(googleUrl); });
     d.aBtn.addEventListener('click', function () { _go(appleUrl); });
+    d.mBtn.addEventListener('click', function () { _go(null); });
     _dom = d;
     return d;
   }
 
+  // v1.1.486：跳外部導航時，MapTrip 同時畫路線＋剩餘距離/ETA（MaptripRoute）。builder=null＝只在 MapTrip 看
   function _go(builder) {
     if (!_cur) return;
-    try { window.open(builder(_cur.lat, _cur.lng), '_blank'); } catch (e) {}
+    var c = _cur;
+    if (builder) { try { window.open(builder(c.lat, c.lng), '_blank'); } catch (e) {} }
+    try { if (window.MaptripRoute) MaptripRoute.start({ lat: c.lat, lng: c.lng }, c.name); } catch (e) {}
     close();
   }
 
@@ -88,7 +94,7 @@
   function open(name, lat, lng, note) {
     if (lat == null || lng == null) return;
     var d = _ensureDom();
-    _cur = { lat: lat, lng: lng };
+    _cur = { lat: lat, lng: lng, name: name || '' };
     d.name.textContent = '導航到：' + (name || '這個地點');
     if (note) { d.note.textContent = note; d.note.style.display = 'block'; }
     else { d.note.textContent = ''; d.note.style.display = 'none'; }
