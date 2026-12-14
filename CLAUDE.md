@@ -1,6 +1,6 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.490**（2026-12-11）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.491**（2026-12-14）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
@@ -648,6 +648,9 @@
      （v2 靠 sessionStorage 消失判斷 → 被砍後 sessionStorage 常還在，25 次只抓到 3 次，勿走回頭路）
   5. **冷啟動自動 reload（App 殼限定，v244 恢復）**：使用者指定要的行為，
      reload 狀態下頂列 safe-area 必定正確；`__mtReloadPending` 讓 app.js 跳過拋棄頁
+- **第三方函式庫自家託管（v1.1.491，血淚）**：leaflet/leaflet-rotate/maplibre-gl/Firebase compat 放 `vendor/<套件@版本>/`，
+  index.html 一律先載自家副本、外部 CDN 只當備援。起因：2026-12-14 unpkg「連得上但不回應」→ `<head>` 的 leaflet.css 擋住繪製＝全白，
+  onerror 不觸發，25 秒看門狗重載又卡＝無限重開（App 看似閃退、Safari 全白載入條卡住）。**不要再把阻塞型資源改回外部 CDN**；升級函式庫＝新增新版本資料夾。
 - `sw.js`：導覽網路優先（no-store）＋4 秒逾時/離線退快取（隧道白屏救星）；
   自家 ?v= 資源與鎖定版本函式庫（leaflet/maplibre/openfreemap styles|sprites|fonts）快取優先；
   Google 圖磚與向量圖磚不攔截；快取名帶版本、activate 汰舊
