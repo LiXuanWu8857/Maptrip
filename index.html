@@ -112,7 +112,7 @@ try {
 <link rel="manifest" href="manifest.json">
 <title>Maptrip 行程紀錄</title>
 <!-- index.html 版本：app.js 會比對此值，偵測到舊版 index 就自動重新整理 -->
-<script>window.INDEX_VERSION = '1.1.491';</script>
+<script>window.INDEX_VERSION = '1.1.492';</script>
 <!-- v1.1.491：第三方函式庫改放自家網站 vendor/（同一個 github.io），外部 CDN 只當備援。
      血淚：2026-12-14 unpkg 連得上但「不回應」（不是斷線，onerror 不會觸發）→ 這個在 <head> 的
      樣式表擋住整頁繪製＝全白，25 秒看門狗重載又卡住＝無限重開（App 看起來像閃退）。 -->
@@ -152,6 +152,11 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
   justify-content: space-between !important;
   padding: 0 16px !important;   /* padding-top:0 防止舊快取 padding-top 疊加 */
   z-index: 21 !important;
+}
+/* v1.1.492 網頁版加到主畫面（standalone）：iOS 開啟時頁面 viewport 比螢幕矮一個瀏海高（WebKit bug），
+   根元素用 100vh（＝整個螢幕高）讓頁面長回滿版，底部工具列才會貼到螢幕底、不留白條。App 殼不是 standalone，不受影響。 */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html, body { height: 100vh !important; }
 }
 #map { position: fixed !important; inset: 0 !important; z-index: 0 !important; background: #e8e4de !important; }
 #bottom-bar {
@@ -240,7 +245,12 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
   // 不再因「是 reload」就寫死 top:0。改用量測（下方 evaluate）判斷 viewport 是否真的
   // 整體下移，reload 場次也一樣量測：新原生殼（SceneDelegate）reload 後 viewport 不下移，
   // 量到「不需修正」→ 保留 env(safe-area-inset) 留白；舊殼真的下移時仍量得到並套用。
+  // v1.1.492：只有 App 殼（Capacitor）才需要 reload-fix。網頁版「加到主畫面」在 iOS（black-translucent＋cover）
+  // 開啟時 innerHeight 會先少一個瀏海高（WebKit bug），被誤判成「viewport 已下移」→ 頂列被推到 top:0 躲進動態島
+  // 底下（上排被擋住），底部也留一條白。網頁版一律不套，改靠下方 standalone 100vh 修正。
+  var _isNativeShell = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   function evaluate() {
+    if (!_isNativeShell) { setFix(false); return; }
     try {
       // 鍵盤開啟時 innerHeight 會縮小，量出來不準 → 略過，等鍵盤收起後的 resize 再判斷
       var ae = document.activeElement;
