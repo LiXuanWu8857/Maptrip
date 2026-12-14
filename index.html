@@ -112,9 +112,12 @@ try {
 <link rel="manifest" href="manifest.json">
 <title>Maptrip 行程紀錄</title>
 <!-- index.html 版本：app.js 會比對此值，偵測到舊版 index 就自動重新整理 -->
-<script>window.INDEX_VERSION = '1.1.490';</script>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-      onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';"/>
+<script>window.INDEX_VERSION = '1.1.491';</script>
+<!-- v1.1.491：第三方函式庫改放自家網站 vendor/（同一個 github.io），外部 CDN 只當備援。
+     血淚：2026-12-14 unpkg 連得上但「不回應」（不是斷線，onerror 不會觸發）→ 這個在 <head> 的
+     樣式表擋住整頁繪製＝全白，25 秒看門狗重載又卡住＝無限重開（App 看起來像閃退）。 -->
+<link rel="stylesheet" href="vendor/leaflet@1.9.4/leaflet.css"
+      onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';"/>
 <!-- 防止 WKWebView 快取舊版：每次載入都帶時間戳，強制取得最新 CSS -->
 <!-- 自家資源用「版本號」當快取鍵：平常直接用快取（省下每次重抓 ~280KB），升版時 URL 改變即更新 -->
 <script>document.write('<link rel="stylesheet" href="css/style.css?v=' + window.INDEX_VERSION + '">');</script>
@@ -494,9 +497,18 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 <div class="toast" id="toast"></div>
 
 <!-- Firebase（雲端同步）：compat 版本可直接用全域 firebase，不需打包工具 -->
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<!-- Firebase SDK：先載自家 vendor/ 副本；載不到（極少見）才 document.write 外部 gstatic 備援 -->
+<script src="vendor/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="vendor/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="vendor/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+if (typeof firebase === 'undefined' || !firebase.auth || !firebase.firestore) {
+  try { window.__mtLog && window.__mtLog('vendor: firebase fallback cdn'); } catch (e) {}
+  ['app', 'auth', 'firestore'].forEach(function (m) {
+    document.write('<scr' + 'ipt src="https://www.gstatic.com/firebasejs/10.12.2/firebase-' + m + '-compat.js"></scr' + 'ipt>');
+  });
+}
+</script>
 <script src="js/firebase-config.js"></script>
 <!-- 通用工具函式（距離/格式化/費用/休息時間）：無依賴，最先載，app.js 薄包裝在載入時即引用 -->
 <script>document.write('<scr' + 'ipt src="js/util.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
@@ -591,6 +603,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 <script>
 (function () {
   var LEAFLET_CDNS = [
+    'vendor/leaflet@1.9.4/leaflet.js',          // 自家副本優先（v1.1.491）
     'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
     'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
     'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js'
@@ -605,7 +618,9 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
     sessionStorage.removeItem('lfRetry');
     // 先載地圖旋轉外掛（朝車頭功能）；載入失敗也照常啟動 App
     var startApp = function () { loadScript('js/app.js?v=' + window.INDEX_VERSION); };
-    loadScript('https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js', startApp, startApp);
+    loadScript('vendor/leaflet-rotate@0.2.8/leaflet-rotate-src.js', startApp, function () {
+      loadScript('https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js', startApp, startApp);
+    });
   }
   function tryLeaflet(i) {
     if (typeof L !== 'undefined') { loadApp(); return; }
@@ -638,10 +653,10 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
     // CSS：unpkg 失敗自動換 jsdelivr（關鍵規則另有內建保險，見 gl-compat.js）
     var css = document.createElement('link');
     css.rel = 'stylesheet';
-    css.href = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css';
+    css.href = 'vendor/maplibre-gl@4.7.1/maplibre-gl.css';   // 自家副本優先（v1.1.491）
     css.onerror = function () {
       css.onerror = null;
-      css.href = 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css';
+      css.href = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css';
     };
     document.head.appendChild(css);
     var glFail = function () {
@@ -663,7 +678,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
       }, glFail);
     };
     var GL_CDN2 = 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js';
-    loadScript('https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js', function () {
+    loadScript('vendor/maplibre-gl@4.7.1/maplibre-gl.js', function () {
       if (typeof maplibregl !== 'undefined') { startGlApp(); return; }
       // 載到壞檔：換 CDN 並帶時戳繞過壞快取，再不行才退回標準地圖
       loadScript(GL_CDN2 + '?r=' + Date.now(), startGlApp, glFail);

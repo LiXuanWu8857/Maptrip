@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.490';
+const APP_VERSION  = '1.1.491';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -2567,7 +2567,7 @@ function boot() {
           const ctrl = navigator.serviceWorker.controller;
           if (!ctrl) return;
           const urls = performance.getEntriesByType('resource').map(e => e.name).filter(u => {
-            if (u.indexOf(location.origin) === 0) return u.indexOf('v=') >= 0;
+            if (u.indexOf(location.origin) === 0) return u.indexOf('v=') >= 0 || u.indexOf('/vendor/') >= 0;
             return /^https:\/\/www\.gstatic\.com\/firebasejs\//.test(u) || /(leaflet|maplibre)/.test(u);
           });
           if (urls.length) ctrl.postMessage({ type: 'mt-cache', urls });

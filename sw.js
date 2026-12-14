@@ -1,4 +1,4 @@
-// Service Worker v1.1.490
+// Service Worker v1.1.491
 // 職責：
 // 1. 導覽（index.html）：網路優先（no-store，永遠拿最新版），但「4 秒沒回應或離線」
 //    → 改用上次成功的快取副本。修正：過隧道/地下室時 WKWebView 行程被砍後重載，
@@ -7,7 +7,7 @@
 //    快取優先。重載/離線時不必重抓，恢復速度大幅加快。
 // 3. 其他請求（Google 圖磚、向量圖磚、Firebase…）一律不攔截，照常走網路。
 // 快取名稱帶版本號：升版啟用新 SW 時自動刪除舊版快取。
-var VER = 'v1.1.490';
+var VER = 'v1.1.491';
 var CORE = 'mt-core-' + VER;      // index.html 離線後備
 var ASSETS = 'mt-assets-' + VER;  // 版本化資源 + 函式庫
 var INDEX_KEY = self.registration.scope + '__index__';
@@ -25,6 +25,8 @@ self.addEventListener('activate', function (e) {
 // 鎖定版本的第三方函式庫／向量地圖靜態資源（URL 內含版本，內容不變 → 可安心快取優先）。
 // 注意排除 openfreemap 的向量「圖磚」資料（/planet 路徑，量大且會輪替）。
 function isLib(u) {
+  // 自家 vendor/ 第三方函式庫副本（v1.1.491，路徑含版本號、內容不變）
+  if (u.origin === self.location.origin && u.pathname.indexOf('/vendor/') >= 0) return true;
   // Firebase SDK（gstatic）：版本固定在 URL，內容不變 → 快取優先，離線也載得進來
   if (u.hostname === 'www.gstatic.com' && /^\/firebasejs\//.test(u.pathname)) return true;
   if (/(^|\.)(unpkg\.com|cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com)$/.test(u.hostname) &&
