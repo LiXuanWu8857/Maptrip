@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.496';
+const APP_VERSION  = '1.1.497';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -2645,6 +2645,8 @@ function boot() {
   // 雲端同步：載入登入狀態並開始監聽（未設定 Firebase 時安靜略過）
   if (window.MaptripSync) { try { MaptripSync.init(); } catch (e) {} }
 
+  try { _offlineGlRestore(); } catch (_) {}   // v1.1.497：離線開機的標準地圖 → 連網閒置時切回向量
+
   // 開機完成：解除 index.html 的 25 秒看門狗，並寫入黑盒子
   window.__mtBooted = true;
   // 開機完成 → 淡出讀取遮罩（元素不存在也安全）。這是隱藏 spinner 的唯一一處：
@@ -2659,6 +2661,56 @@ function boot() {
     window.__mtLog && window.__mtLog('boot ok v' + APP_VERSION + ' ' + (window.MAPTRIP_GL ? 'gl' : 'lf')
       + (activeTrip ? ' rec' : ''));
   } catch (_) {}
+}
+
+// v1.1.497：沒網路開機走了標準地圖（index.html 設 __mtOfflineStd）→ 連上網後自動切回向量新地圖。
+// 換引擎只能重載頁面（window.L 在 app.js 載入前就決定），所以只在「閒置」時做：
+// 沒在記錄行程、沒在回放、App 在前景、30 秒沒碰螢幕、沒開表單/對話框/選單、沒在打字；
+// 且先確認向量樣式真的抓得到（避免重載進一個又載不到的向量地圖）。行程資料都已即時存檔，重載不會遺失。
+function _offlineGlRestore() {
+  if (!window.__mtOfflineStd || window.MAPTRIP_GL) return;
+  let lastTouch = Date.now(), timer = null, probing = false, done = false;
+  const touched = () => { lastTouch = Date.now(); };
+  ['touchstart', 'pointerdown', 'keydown'].forEach(t => document.addEventListener(t, touched, { passive: true, capture: true }));
+  const shown = el => { try { return getComputedStyle(el).display !== 'none' && el.getClientRects().length > 0; } catch (_) { return false; } };
+  const idle = () => {
+    if (activeTrip) return false;
+    if (typeof isReplaying === 'function' && isReplaying()) return false;
+    if (document.visibilityState !== 'visible') return false;
+    if (Date.now() - lastTouch < 30000) return false;
+    const ae = document.activeElement;
+    if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return false;
+    const open = document.querySelectorAll('#fare-overlay, #top-menu, .bk-overlay, [id$="-overlay"], [id$="-modal"], .modal, .sheet.show, .dialog.show');
+    for (const el of open) if (shown(el)) return false;
+    return true;
+  };
+  const styleReachable = () => {
+    const ctl = ('AbortController' in window) ? new AbortController() : null;
+    const t = setTimeout(() => { try { ctl && ctl.abort(); } catch (_) {} }, 6000);
+    return fetch('https://tiles.openfreemap.org/styles/positron', { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+      .then(r => r.ok).catch(() => false).finally(() => clearTimeout(t));
+  };
+  const attempt = () => {
+    if (done || probing || navigator.onLine === false) return;
+    if (!idle()) { schedule(15000); return; }
+    probing = true;
+    styleReachable().then(ok => {
+      probing = false;
+      if (!ok) { schedule(60000); return; }
+      if (!idle()) { schedule(15000); return; }
+      done = true;
+      window.__mtLog && window.__mtLog('online: back to vector map');
+      try { toast('已連上網路，切回新地圖'); } catch (_) {}
+      setTimeout(() => {
+        if (!idle() && activeTrip) { done = false; schedule(15000); return; }   // 這 1.5 秒內開始記錄 → 放棄這次
+        (window.__mtSafeReload || location.reload.bind(location))();
+      }, 1500);
+    });
+  };
+  const schedule = ms => { clearTimeout(timer); timer = setTimeout(attempt, ms); };
+  window.addEventListener('online', () => schedule(3000));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && navigator.onLine !== false) schedule(3000); });
+  if (navigator.onLine !== false) schedule(5000);   // 開機途中網路就回來了
 }
 
 // 先完成儲存層初始化（IndexedDB 開啟＋舊資料搬移）再 boot，
