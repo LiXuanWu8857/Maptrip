@@ -112,7 +112,7 @@ try {
 <link rel="manifest" href="manifest.json">
 <title>Maptrip 行程紀錄</title>
 <!-- index.html 版本：app.js 會比對此值，偵測到舊版 index 就自動重新整理 -->
-<script>window.INDEX_VERSION = '1.1.495';</script>
+<script>window.INDEX_VERSION = '1.1.496';</script>
 <!-- v1.1.491：第三方函式庫改放自家網站 vendor/（同一個 github.io），外部 CDN 只當備援。
      血淚：2026-12-14 unpkg 連得上但「不回應」（不是斷線，onerror 不會觸發）→ 這個在 <head> 的
      樣式表擋住整頁繪製＝全白，25 秒看門狗重載又卡住＝無限重開（App 看起來像閃退）。 -->
@@ -662,6 +662,9 @@ if (typeof firebase === 'undefined' || !firebase.auth || !firebase.firestore) {
     // 向量地圖容易觸頂讓網頁行程反覆崩潰（"A problem repeatedly occurred"）。
     var _isApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
     useGL = (_isApp ? _pref !== '0' : _pref === '1') && !_recentFail;
+    // v1.1.496：沒網路開機 → 這次走標準地圖。向量樣式在網路上（openfreemap），離線載不到 →
+    // 地圖永遠不 ready、路線/標記排隊畫不出來，40 秒後還會判定失敗重載。標準地圖離線照樣畫得出路線。
+    if (useGL && navigator.onLine === false) { useGL = false; window.__mtLog && window.__mtLog('offline boot: standard map'); }
   } catch (e) {}
   if (useGL) {
     // CSS：unpkg 失敗自動換 jsdelivr（關鍵規則另有內建保險，見 gl-compat.js）

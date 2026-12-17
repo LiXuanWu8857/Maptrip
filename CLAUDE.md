@@ -1,12 +1,13 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.495**（2026-12-17）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.496**（2026-12-17）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
 
 - **Capacitor 6 hybrid App**：iOS 原生殼（WKWebView）遠端載入 GitHub Pages 網頁
   `https://lixuanwu8857.github.io/Maptrip/`。改網頁 code 不用重新打包 App。
+  - **v1.1.496**：沒網路開機改走標準地圖（向量樣式在網路上，離線載不到）；向量引擎斷網失敗不再判定壞掉重載，恢復網路自動重抓樣式。
   - **v1.1.495 起 iOS 改「機身副本＋背景自我更新」（離線冷開 Phase 2，需新外殼）**：`native/MainViewController.swift`
     覆寫 `instanceDescriptor()`→ `serverURL=nil`，從 App 內 `public/`（`npm run build` 產 `app-www/`）或
     `Library/NoCloud/maptrip-ota/<v版本-commit>/` 載入，**origin 固定 `capacitor://localhost`**（資料一條龍、沒網路也開）。

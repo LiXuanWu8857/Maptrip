@@ -593,7 +593,7 @@
       if (readyFallback()) return;          // 20 秒：樣式可用就放行
       setTimeout(function () {
         if (readyFallback()) return;        // 40 秒：再給一次機會
-        if (hadError) {
+        if (hadError && navigator.onLine !== false) {   // v1.1.496：斷網造成的失敗不算引擎壞掉、不重載
           // 真的載不起來 → 記下失敗（3 小時走標準地圖）＋原因，用防迴圈重載
           try {
             localStorage.setItem('mt_glfail', String(Date.now()));
@@ -603,6 +603,12 @@
         }
       }, 20000);
     }, 20000);
+
+    // v1.1.496：開機時樣式沒載到（網路斷）→ 恢復網路時重抓一次樣式
+    window.addEventListener('online', function () {
+      if (self._ready) return;
+      try { self.gl.setStyle(VECTOR_STYLE); } catch (e) {}
+    });
 
     // Leaflet 風格 handler 物件
     this.dragging = {
