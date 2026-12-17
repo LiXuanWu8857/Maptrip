@@ -10,6 +10,34 @@
   let auth = null, db = null, user = null, unsub = null, unsubDel = null, unsubComm = null, unsubManual = null, unsubBooking = null, ready = false;
   let cloudInfo = { days: 0, trips: 0, at: 0 };   // 雲端資料摘要（診斷用）
   const warnedDays = new Set();                    // 已提示過備份失敗的日期（避免重複跳提示）
+  const trimmedDays = new Set();                   // 已提示過「資料太大、壓縮後上傳」的日期
+
+  // Firestore 單筆文件上限 ~1MiB。單日資料太大（多半是「沒貼到路的原始 GPS 軌跡」）會讓
+  // 整天「上傳失敗、靜默掉資料」（12/13 血淚）。上傳前先量大小，太大就「逐級瘦身」，
+  // 務必讓「紀錄（車資/時間/付款/里程）」一定上得去，只在必要時才犧牲可畫的路線細節。
+  const CLOUD_MAX = 900 * 1024;                    // 留安全邊際
+  function _docBytes(o) {
+    try { return new Blob([JSON.stringify(o)]).size; } catch (_) {}
+    try { return unescape(encodeURIComponent(JSON.stringify(o))).length; } catch (_) { return (JSON.stringify(o) || '').length; }
+  }
+  function _stripKey(trips, key) {
+    return trips.map(function (t) { var c = Object.assign({}, t); delete c[key]; return c; });
+  }
+  // 回 { trips, level }：0=原樣、1=丟 roadCoords、2=coords 壓頭尾、3=丟 coords（只留紀錄）。
+  // 每一級都保留車資/時間/付款等紀錄欄位，只動「畫路線用」的座標。
+  function _fitForCloud(trips) {
+    if (_docBytes({ trips: trips }) <= CLOUD_MAX) return { trips: trips, level: 0 };
+    var t1 = _stripKey(trips, 'roadCoords');
+    if (_docBytes({ trips: t1 }) <= CLOUD_MAX) return { trips: t1, level: 1 };
+    var t2 = t1.map(function (t) {
+      var c = Object.assign({}, t);
+      if (Array.isArray(c.coords) && c.coords.length > 2)
+        c.coords = [c.coords[0], c.coords[c.coords.length - 1]].map(function (p) { return { lat: p.lat, lng: p.lng }; });
+      return c;
+    });
+    if (_docBytes({ trips: t2 }) <= CLOUD_MAX) return { trips: t2, level: 2 };
+    return { trips: _stripKey(t2, 'coords'), level: 3 };
+  }
 
   function log(...a) { try { if (window.dbg) window.dbg('[sync] ' + a.join(' ')); } catch (_) {} }
   function toastMsg(m) { try { if (window.toast) window.toast(m); } catch (_) {} }
@@ -886,7 +914,7 @@
       const snap = await ref.get();
       if (!snap.exists) return;
       const trips = JSON.parse(JSON.stringify((snap.data().trips || []).filter(t => t.id !== id)));
-      if (trips.length) await ref.set({ trips, updatedAt: Date.now() });
+      if (trips.length) await ref.set({ trips: _fitForCloud(trips).trips, updatedAt: Date.now() });
       else await ref.delete();
     } catch (e) { log('delTrip fail ' + day + ' ' + (e && e.code)); }
   }
@@ -931,7 +959,14 @@
       const merged = mergeTrips(local, cloud);
       // JSON 往返去掉 undefined 欄位（Firestore 會以 invalid-argument 拒收 undefined）
       const clean = JSON.parse(JSON.stringify(merged));
-      if (clean.length) await ref.set({ trips: clean, updatedAt: Date.now() });
+      if (clean.length) {
+        const fit = _fitForCloud(clean);     // 太大就瘦身，保證紀錄一定上得去（不再整天靜默失敗）
+        await ref.set({ trips: fit.trips, updatedAt: Date.now() });
+        if (fit.level && !trimmedDays.has(day)) {
+          trimmedDays.add(day);
+          toastMsg('ℹ️ ' + day + ' 資料較大，已壓縮路線後備份（車資等紀錄完整）');
+        }
+      }
       // 不再自動刪除雲端整天資料，避免本機異常把雲端清空（資料安全優先）
       warnedDays.delete(day);
     } catch (e) {
@@ -959,7 +994,7 @@
         var trips = (daysObj && daysObj[day]) || [];
         var ref = daysCol().doc(day);
         var clean = JSON.parse(JSON.stringify(trips));   // 去掉 undefined，Firestore 才收
-        if (clean.length) await ref.set({ trips: clean, updatedAt: Date.now() });
+        if (clean.length) await ref.set({ trips: _fitForCloud(clean).trips, updatedAt: Date.now() });
         else await ref.delete();
       }
     } finally {
@@ -981,6 +1016,7 @@
     listBookkeepers: listBookkeepers, removeBookkeeper: removeBookkeeper,
     listLinkedDrivers: listLinkedDrivers, unlinkDriver: unlinkDriver,
     readDriverData: readDriverData, _slimTripForBk: _slimTripForBk, writeCommission: writeCommission, pullCommissions: pullCommissions,
+    _fitForCloud: _fitForCloud, _docBytes: _docBytes,   // 供測試：單日太大時逐級瘦身保證紀錄上得去
     getAccess: getAccess, setAllowFareEdit: setAllowFareEdit,
     readExpenses: readExpenses, writeExpense: writeExpense, deleteExpense: deleteExpense, listenExpenses: listenExpenses,
     writeManualTrip: writeManualTrip, deleteManualTrip: deleteManualTrip,
