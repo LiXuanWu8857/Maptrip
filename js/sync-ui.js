@@ -119,7 +119,11 @@
         (busy ? '登入中…' : '登入 / 註冊') + '</button>';
     } else {
       const c = st.cloud || { days: 0, trips: 0 };
-      statusEl.innerHTML = '已登入　<b>' + (st.email || '') + '</b><br><span class="sync-ok">✓ 行程自動同步中</span>'
+      // 資安 #6/#7（v1.1.498）：email 逸出；未驗證就提示＋重寄鈕（不擋使用）
+      const verifyHtml = (st.email && st.emailVerified === false)
+        ? '<br><span class="sync-hint" style="color:#e8710a">⚠ Email 尚未驗證</span> <a href="#" onclick="MaptripSync.sendVerifyEmail();return false">寄驗證信</a>'
+        : '';
+      statusEl.innerHTML = '已登入　<b>' + _esc(st.email || '') + '</b>' + verifyHtml + '<br><span class="sync-ok">✓ 行程自動同步中</span>'
         + '<br><span class="sync-hint">雲端：' + c.days + ' 天　' + c.trips + ' 趟'
         + '　本機：' + (TripStore.bytes() / 1048576).toFixed(1) + ' MB（' + TripStore.mode() + '）</span>' + _fileBackupHtml() + _otaHtml();
       // 「允許記帳者修改車資」開關已移到「記帳者」面板的『授權我的記帳者』區（語意相符處），此處不再放。

@@ -24,6 +24,29 @@ service cloud.firestore {
       return !('payOverride' in request.resource.data)
         || (resource != null && request.resource.data.payOverride == resource.data.payOverride);
     }
+    // ---- 資料格式檢查（資安修補 v1.1.498）：擋掉「型別不對的值」→ 杜絕把 HTML/腳本塞進數字或付款欄位 ----
+    function PAYS() { return ['cash', 'card', 'other', 'voucher']; }
+    function optNum(d, k) { return !(k in d) || d[k] is number; }
+    function optStr(d, k, max) { return !(k in d) || (d[k] is string && d[k].size() <= max); }
+    function optNumOrNull(d, k) { return !(k in d) || d[k] == null || d[k] is number; }
+    function optPayOrNull(d, k) { return !(k in d) || d[k] == null || d[k] == '' || d[k] in PAYS(); }
+    function validCommission() {
+      let d = request.resource.data;
+      return optNum(d, 'commission') && optNum(d, 'dispatch')
+        && optNumOrNull(d, 'fareOverride') && optPayOrNull(d, 'payOverride');
+    }
+    function validManualTrip() {
+      let d = request.resource.data;
+      return optNum(d, 'fare') && optNum(d, 'startTime')
+        && (!('paymentMethod' in d) || d.paymentMethod in PAYS())
+        && optStr(d, 'day', 10) && optStr(d, 'label', 200) && optStr(d, 'by', 128);
+    }
+    function validExpense() {
+      let d = request.resource.data;
+      return optNum(d, 'amount') && optNum(d, 'ts')
+        && optStr(d, 'cat', 20) && optStr(d, 'note', 300) && optStr(d, 'day', 10) && optStr(d, 'by', 128);
+    }
+
     function isMember(gid) {
       return signedIn()
         && exists(/databases/$(database)/documents/groups/$(gid)/members/$(request.auth.uid));
@@ -39,18 +62,21 @@ service cloud.firestore {
       }
 
       match /commissions/{tripId} {
-        allow read:  if isOwner(uid) || isBookkeeper(uid);
-        allow write: if isOwner(uid)
+        allow read:   if isOwner(uid) || isBookkeeper(uid);
+        allow delete: if isOwner(uid);
+        allow create, update: if validCommission() && ( isOwner(uid)
           || ( isBookkeeper(uid)
-               && ( (fareOverrideUnchanged() && payOverrideUnchanged()) || allowsFareEdit(uid) ) );
+               && ( (fareOverrideUnchanged() && payOverrideUnchanged()) || allowsFareEdit(uid) ) ) );
       }
 
       match /expenses/{expId} {
-        allow read, write: if isOwner(uid) || isBookkeeper(uid);
+        allow read, delete: if isOwner(uid) || isBookkeeper(uid);
+        allow create, update: if (isOwner(uid) || isBookkeeper(uid)) && validExpense();
       }
 
       match /manualTrips/{tripId} {
-        allow read, write: if isOwner(uid) || isBookkeeper(uid);
+        allow read, delete: if isOwner(uid) || isBookkeeper(uid);
+        allow create, update: if (isOwner(uid) || isBookkeeper(uid)) && validManualTrip();
       }
 
       // 預約：Phase 1 只本人讀寫（未開放記帳者）。
@@ -71,62 +97,120 @@ service cloud.firestore {
     }
 
     // ===== 記帳者邀請碼 =====
+    // 修補 #1（高）：原本 read: signedIn() → 任何登入者可「列出」全部邀請碼、搶先兌換，司機端再自動授權
+    //   → 陌生人拿到司機財務資料。改成：
+    //   · get（知道碼才讀得到）給兌換用；list 只能列「自己產的」（司機 processInviteClaims/removeBookkeeper 用 where driverUid==自己）
+    //   · 兌換只能動 claimedBy/claimedName、碼要未過期、未撤銷、不能是司機本人、一碼一用
+    //     （原本兌換者可順手把 revoked 改回 false → 被撤銷的記帳者能自己復權，一併擋掉）
     match /invites/{code} {
-      allow read: if signedIn();
+      allow get:  if signedIn();
+      allow list: if signedIn() && resource.data.driverUid == request.auth.uid;
       allow create: if signedIn()
-        && request.resource.data.driverUid == request.auth.uid;
+        && request.resource.data.driverUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['driverUid', 'driverName', 'createdAt', 'exp'])
+        && optStr(request.resource.data, 'driverName', 60);
       allow update: if signedIn() && (
-        ( (resource.data.claimedBy == null || resource.data.claimedBy == request.auth.uid)
+        ( resource.data.driverUid != request.auth.uid
+          && resource.data.get('claimedBy', null) in [null, request.auth.uid]
+          && resource.data.get('revoked', false) != true
+          && resource.data.get('exp', 0) > request.time.toMillis()
           && request.resource.data.claimedBy == request.auth.uid
-          && request.resource.data.driverUid == resource.data.driverUid )
-        || ( resource.data.driverUid == request.auth.uid )
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedBy', 'claimedName'])
+          && optStr(request.resource.data, 'claimedName', 60) )
+        || ( resource.data.driverUid == request.auth.uid                    // 司機本人：只能標 revoked（撤銷記帳者）
+             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revoked']) )
       );
       allow delete: if signedIn() && resource.data.driverUid == request.auth.uid;
     }
 
     // ===== 共享熱點 Phase 1：車隊 =====
+    // 修補 #2（高）：加入車隊要附有效邀請碼（members 文件帶 code，規則回查 groupInvites）；邀請碼不可列舉、不可改。
+    // 修補 #3（高）：groups 更新只准 memberCount ±1，ownerUid/name 鎖死 → 成員無法奪權。
+    function groupDoc(gid) { return get(/databases/$(database)/documents/groups/$(gid)).data; }
+    function validTeamInvite(gid, code) {
+      return code is string && code.size() > 0 && code.size() <= 12
+        && exists(/databases/$(database)/documents/groupInvites/$(code))
+        && get(/databases/$(database)/documents/groupInvites/$(code)).data.groupId == gid
+        && get(/databases/$(database)/documents/groupInvites/$(code)).data.get('exp', 0) > request.time.toMillis();
+    }
+    // 熱點格子（車隊 grid 與全體 hotspotGrid 共用）：只准固定欄位、cellId 格式要對、座標在台灣範圍、單次最多 +500。
+    function validCell(cellId) {
+      let d = request.resource.data;
+      let p = cellId.split('_');
+      return cellId.matches('^-?[0-9]{1,3}[.][0-9]{3}_-?[0-9]{1,3}[.][0-9]{3}_(wk|we)_[0-7]$')
+        && d.keys().hasOnly(['gLat', 'gLng', 'dayType', 'bucket', 'count', 'updatedAt'])
+        && d.gLat is number && d.gLng is number
+        && d.gLat >= 21.5 && d.gLat <= 26.5 && d.gLng >= 118.0 && d.gLng <= 122.5
+        && math.abs(d.gLat - float(p[0])) < 0.001 && math.abs(d.gLng - float(p[1])) < 0.001
+        && d.dayType == p[2] && d.bucket == int(p[3])
+        && d.updatedAt is number
+        && d.count is int;
+    }
+    function cellCreateOK(cellId) {
+      return validCell(cellId) && request.resource.data.count >= 1 && request.resource.data.count <= 500;
+    }
+    function cellUpdateOK(cellId) {
+      return validCell(cellId)
+        && request.resource.data.count > resource.data.count
+        && request.resource.data.count - resource.data.count <= 500;
+    }
+
     match /groups/{gid} {
       allow read:   if isMember(gid);
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.memberCount == 1;
-      allow update: if isMember(gid);
+        && request.resource.data.memberCount == 1
+        && request.resource.data.keys().hasOnly(['name', 'ownerUid', 'createdAt', 'memberCount'])
+        && optStr(request.resource.data, 'name', 40);
+      allow update: if isMember(gid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount'])
+        && request.resource.data.memberCount is int
+        && request.resource.data.memberCount >= 0
+        && (request.resource.data.memberCount - resource.data.get('memberCount', 0)) in [1, -1];
       allow delete: if false;
 
       match /members/{muid} {
         allow read:   if isMember(gid);
-        allow create: if signedIn() && muid == request.auth.uid;
-        allow update: if signedIn() && muid == request.auth.uid;
+        allow create: if signedIn() && muid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['name', 'joinedAt', 'code'])
+          && optStr(request.resource.data, 'name', 60)
+          && ( groupDoc(gid).ownerUid == request.auth.uid          // 隊長建隊時把自己加進去
+               || validTeamInvite(gid, request.resource.data.get('code', '')) );
+        allow update: if signedIn() && muid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['name', 'joinedAt', 'code'])
+          && optStr(request.resource.data, 'name', 60);
         allow delete: if signedIn() && muid == request.auth.uid;
       }
 
       match /grid/{cellId} {
         allow read:   if isMember(gid);
-        allow create: if isMember(gid)
-          && request.resource.data.count is number && request.resource.data.count >= 1;
-        allow update: if isMember(gid)
-          && request.resource.data.count > resource.data.count;
+        allow create: if isMember(gid) && cellCreateOK(cellId);
+        allow update: if isMember(gid) && cellUpdateOK(cellId);
         allow delete: if false;
       }
     }
 
-    // 車隊邀請碼
+    // 車隊邀請碼：知道碼才讀得到（get），不能列舉；建立後不能改（原本建立者可把 groupId 改成別隊 → 混進別人車隊）
     match /groupInvites/{code} {
-      allow read:   if signedIn();
+      allow get:    if signedIn();
+      allow list:   if false;
       allow create: if signedIn()
         && request.resource.data.by == request.auth.uid
-        && isMember(request.resource.data.groupId);
-      allow update: if signedIn() && resource.data.by == request.auth.uid;
+        && isMember(request.resource.data.groupId)
+        && request.resource.data.keys().hasOnly(['groupId', 'groupName', 'by', 'createdAt', 'exp'])
+        && optStr(request.resource.data, 'groupName', 40)
+        && request.resource.data.exp is number
+        && request.resource.data.exp <= request.time.toMillis() + 31 * 86400000;
+      allow update: if false;
       allow delete: if signedIn() && resource.data.by == request.auth.uid;
     }
 
     // ===== 共享熱點 Phase 2：全體去識別化池 =====
+    // 修補 #4（中）：同車隊 grid，欄位/格式/範圍/單次上限都檢查（原本可塞任意欄位、count 無上限）
     match /hotspotGrid/{cellId} {
       allow read:   if signedIn();
-      allow create: if signedIn()
-        && request.resource.data.count is number && request.resource.data.count >= 1;
-      allow update: if signedIn()
-        && request.resource.data.count > resource.data.count;
+      allow create: if signedIn() && cellCreateOK(cellId);
+      allow update: if signedIn() && cellUpdateOK(cellId);
       allow delete: if false;
     }
   }

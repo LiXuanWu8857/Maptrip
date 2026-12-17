@@ -1,12 +1,19 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.497**（2026-12-17）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.498**（2026-12-17）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
 
 - **Capacitor 6 hybrid App**：iOS 原生殼（WKWebView）遠端載入 GitHub Pages 網頁
   `https://lixuanwu8857.github.io/Maptrip/`。改網頁 code 不用重新打包 App。
+  - **v1.1.498 資安修補（12/11 資安檢查 8 項）**：`firestore.rules` 大改——invites 不可列舉、兌換只能動 claimedBy/claimedName（未過期/未撤銷）、
+    加入車隊 members 要帶 `code` 由規則回查 groupInvites、groups 只准 memberCount ±1（ownerUid 鎖死）、groupInvites 不可列舉/不可改、
+    熱點格子（hotspotGrid 與 groups/*/grid）欄位/cellId/台灣範圍/單次 ≤+500、commissions/manualTrips/expenses 型別檢查。
+    新模組 `js/safe-data.js`（MaptripSafe）在雲端資料入口消毒（防記帳者↔司機儲存型 XSS；applyCommission 不再把字串寫進 days）。
+    新註冊自動寄 Email 驗證信（不強制）。index.html 保守 CSP（object-src/base-uri）。TDX Worker 加固版 `worker/maptrip-tdx.js`。
+    **上線順序：先推 gh-pages 等手機 OTA，再發佈規則**（舊版 App 加入車隊不帶 code 會被新規則擋）。
+    後台步驟 `docs/資安修補-v1.1.498-後台設定步驟.md`；測試 `tests/security/`（規則 62 項、消毒 12 項）。
   - **v1.1.497**：離線開機的標準地圖，連網後在閒置時（無行程/回放/對話框、30 秒沒碰、前景、樣式抓得到）自動重載切回向量（`_offlineGlRestore`）。
   - **v1.1.496**：沒網路開機改走標準地圖（向量樣式在網路上，離線載不到）；向量引擎斷網失敗不再判定壞掉重載，恢復網路自動重抓樣式。
   - **v1.1.495 起 iOS 改「機身副本＋背景自我更新」（離線冷開 Phase 2，需新外殼）**：`native/MainViewController.swift`

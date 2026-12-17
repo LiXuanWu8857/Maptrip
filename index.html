@@ -2,6 +2,10 @@
 <html lang="zh-TW">
 <head>
 <meta charset="UTF-8">
+<!-- 資安 #7（v1.1.498）：保守版 CSP。只擋「插件物件」與「竄改 <base> 讓相對路徑的腳本改從別的網站載」，
+     不限制 script/connect 來源（App 有 40+ 個 inline onclick、MapLibre 用 blob worker、OTA 連 GitHub，
+     嚴格 CSP 會直接把 App 弄壞）。真正擋 XSS 的是 safe-data.js 的入口消毒＋Firestore 規則型別檢查。 -->
+<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'">
 <!-- 冷啟動自動 reload 一次：確保 WKWebView viewport 穩定在 reload 狀態，
      讓 reload-fix CSS（top:0）正確消除動態島下方多餘間距。
      sessionStorage 旗標確保每個 session 只 reload 一次，不會無限迴圈。 -->
@@ -112,7 +116,7 @@ try {
 <link rel="manifest" href="manifest.json">
 <title>Maptrip 行程紀錄</title>
 <!-- index.html 版本：app.js 會比對此值，偵測到舊版 index 就自動重新整理 -->
-<script>window.INDEX_VERSION = '1.1.497';</script>
+<script>window.INDEX_VERSION = '1.1.498';</script>
 <!-- v1.1.491：第三方函式庫改放自家網站 vendor/（同一個 github.io），外部 CDN 只當備援。
      血淚：2026-12-14 unpkg 連得上但「不回應」（不是斷線，onerror 不會觸發）→ 這個在 <head> 的
      樣式表擋住整頁繪製＝全白，25 秒看門狗重載又卡住＝無限重開（App 看起來像閃退）。 -->
@@ -524,6 +528,8 @@ if (typeof firebase === 'undefined' || !firebase.auth || !firebase.firestore) {
 <script>document.write('<scr' + 'ipt src="js/util.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <script>document.write('<scr' + 'ipt src="js/store.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <!-- 記帳者補登紀錄的顯示層合併（不進 days）：sync.js/app.js/finance.js 都會用到，排在它們之前 -->
+<!-- 資安（v1.1.498）：雲端「別人寫的資料」消毒（MaptripSafe）；manual-trips.js / sync.js 會用，排在它們之前 -->
+<script>document.write('<scr' + 'ipt src="js/safe-data.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <script>document.write('<scr' + 'ipt src="js/manual-trips.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <script>document.write('<scr' + 'ipt src="js/sync.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <script>document.write('<scr' + 'ipt src="js/account-switch.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>

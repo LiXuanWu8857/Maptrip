@@ -64,6 +64,11 @@
       cellId: g3(lat) + '_' + g3(lng) + '_' + dt + '_' + b };
   }
   function cellId(lat, lng, date) { return cellFields(lat, lng, date).cellId; }
+  // 共享池範圍（v1.1.498 資安）：Firestore 規則只收台灣本島＋離島（緯 21.5~26.5、經 118~122.5）的格子，
+  // 範圍外的上車點不貢獻（否則寫入會被拒；回填時一格被拒整批都失敗）。
+  function inPoolArea(lat, lng) {
+    return typeof lat === 'number' && typeof lng === 'number' && lat >= 21.5 && lat <= 26.5 && lng >= 118.0 && lng <= 122.5;
+  }
 
   // 目前時間的情境（給讀取用）
   function nowContext(date) {
@@ -180,7 +185,7 @@
     GRID_DEG: GRID_DEG, RADIUS_M: RADIUS_M, MIN_COUNT: MIN_COUNT, GLOBAL_MIN_COUNT: GLOBAL_MIN_COUNT, BACKFILL_CAP: BACKFILL_CAP,
     // 純函式
     dayType: dayType, bucket: bucket, isOffDay: isOffDay,
-    cellFields: cellFields, cellId: cellId, gridKey: gridKey, nowContext: nowContext, latBand: latBand,
+    cellFields: cellFields, cellId: cellId, inPoolArea: inPoolArea, gridKey: gridKey, nowContext: nowContext, latBand: latBand,
     aggregateHistoryCells: aggregateHistoryCells, ownCellsNow: ownCellsNow,
     teamCells: teamCells, globalCells: globalCells, mix: mix,
     haversine: haversine, bearing: bearing

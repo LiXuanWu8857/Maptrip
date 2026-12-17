@@ -14,7 +14,7 @@
 (function (global) {
   'use strict';
   var KEY = 'maptrip_manual';
-  var _list = load();
+  var _list = load().map(norm);
 
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || '[]') || []; } catch (_) { return []; } }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(_list)); } catch (_) {} }
@@ -24,7 +24,10 @@
     catch (_) { return ''; }
   }
   function dayOf(m) { return m.day || (m.startTime ? _localDay(m.startTime) : ''); }
+  // 資安（v1.1.498）：記帳者寫的資料一律經 MaptripSafe 消毒（id/金額/付款/備註），再組進畫面
   function norm(m) {
+    var S = global.MaptripSafe;
+    if (S) { var c = S.manualTrip(m); c.day = c.day || dayOf(c); return { id: c.id, fare: c.fare, paymentMethod: c.paymentMethod, startTime: c.startTime, day: c.day, label: c.label, by: c.by }; }
     return { id: String(m.id), fare: (m.fare != null ? m.fare : 0), paymentMethod: m.paymentMethod || 'cash',
       startTime: m.startTime || 0, day: dayOf(m), label: m.label || '', by: m.by || '' };
   }

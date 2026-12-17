@@ -203,6 +203,10 @@
 
   // ===== 記帳者模式（設計 X：記帳者只能讀行程、讀寫抽成）=====
   function myUid() { return user ? user.uid : null; }
+  // 資安（v1.1.498）：別人寫的雲端資料進本機前消毒（safe-data.js；沒載到就原樣，相容舊版）
+  function _safe() { return window.MaptripSafe || null; }
+  function _sName(v, max) { var S = _safe(); return S ? S.text(v, max || 60) : String(v == null ? '' : v); }
+  function _sComm(c) { var S = _safe(); return S ? S.commission(c) : (c || {}); }
   function myName() { return profileName || (user && user.displayName) || ''; }
   function _randCode() {
     var s = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', c = '';
@@ -217,7 +221,7 @@
       var ref = db.collection('invites').doc(code);
       var snap = await ref.get();
       if (snap.exists) continue;
-      await ref.set({ driverUid: user.uid, driverName: myName(), createdAt: Date.now(), exp: Date.now() + 30 * 864e5 });
+      await ref.set({ driverUid: user.uid, driverName: _sName(myName()), createdAt: Date.now(), exp: Date.now() + 30 * 864e5 });
       return code;
     }
     throw new Error('請再試一次');
@@ -234,7 +238,7 @@
   // 純函式（供測試）：司機端 processInviteClaims 是否該把此邀請的兌換者加進授權清單。
   // 跳過 revoked（撤銷後標記）→ 撤銷才不會被下一次自動處理又加回來。
   function _shouldAuthorize(d, bk) {
-    return !!(d && d.claimedBy && !d.revoked && bk[d.claimedBy] === undefined);
+    return !!(d && d.claimedBy && !d.revoked && d.claimedBy !== d.driverUid && bk[d.claimedBy] === undefined);
   }
   // 記帳者：輸入邀請碼綁定
   async function redeemInvite(code) {
@@ -246,10 +250,10 @@
     var d = snap.exists ? snap.data() : null;
     var block = _claimBlock(d, user.uid);
     if (block) throw new Error(block);
-    await ref.set({ claimedBy: user.uid, claimedName: myName() }, { merge: true });   // 回填 → 司機端自動授權
+    await ref.set({ claimedBy: user.uid, claimedName: _sName(myName()) }, { merge: true });   // 回填 → 司機端自動授權
     await db.collection('users').doc(user.uid).collection('linkedDrivers').doc(d.driverUid)
-      .set({ name: d.driverName || '', since: Date.now() }, { merge: true });
-    return { driverUid: d.driverUid, driverName: d.driverName || '' };
+      .set({ name: _sName(d.driverName), since: Date.now() }, { merge: true });
+    return { driverUid: d.driverUid, driverName: _sName(d.driverName) };
   }
   // 司機：把已被兌換的邀請 → 加進授權清單（自己產生的碼＝已同意，自動處理）
   async function processInviteClaims() {
@@ -262,7 +266,7 @@
       var changed = false;
       q.forEach(function (doc) {
         var d = doc.data();
-        if (_shouldAuthorize(d, bk)) { bk[d.claimedBy] = d.claimedName || ''; changed = true; }
+        if (_shouldAuthorize(d, bk)) { bk[d.claimedBy] = _sName(d.claimedName); changed = true; }
       });
       if (changed) { await accessRef.set({ bookkeepers: bk }, { merge: true }); updateUI(); }
     } catch (_) {}
@@ -278,7 +282,7 @@
     try {
       var snap = await db.collection('users').doc(user.uid).collection('meta').doc('access').get();
       var bk = (snap.exists && snap.data().bookkeepers) || {};
-      return Object.keys(bk).map(function (uid) { return { uid: uid, name: bk[uid] || '' }; });
+      return Object.keys(bk).map(function (uid) { return { uid: uid, name: _sName(bk[uid]) }; });
     } catch (_) { return []; }
   }
   // 司機：移除某記帳者授權（並把他兌換過的邀請碼標記 revoked，
@@ -307,7 +311,7 @@
     var out = [];
     try {
       var q = await db.collection('users').doc(user.uid).collection('linkedDrivers').get();
-      q.forEach(function (doc) { out.push({ driverUid: doc.id, name: (doc.data() || {}).name || '' }); });
+      q.forEach(function (doc) { out.push({ driverUid: doc.id, name: _sName((doc.data() || {}).name) }); });
     } catch (_) {}
     return out;
   }
@@ -345,14 +349,16 @@
       soft(base.collection('meta').doc('access').get())   // 授權改車資開關（#3）；記帳者通常讀不到（規則只放 profile）
     ]);
     var p = r[0], q = r[1], cq = r[2], eq = r[3], mq = r[4], ac = r[5];
-    if (p && p.exists) res.name = (p.data().name) || '';
+    if (p && p.exists) res.name = _sName(p.data().name);
     // 效能：記帳者只看車資/付款/時間，用不到 GPS 路徑。下載回來的每趟仍帶 coords/roadCoords
     // （貼路路徑，重度司機累積起來很肥）→ 讀進來當下就剝掉，省記憶體＋後續處理（_resolve/
     // _summary/paint）＋讓本機快取小到可安全存 localStorage。只剝這兩個欄位，其餘全留。
-    q.forEach(function (doc) { res.days[doc.id] = ((doc.data() || {}).trips || []).map(_slimTripForBk); });
-    if (cq) cq.forEach(function (doc) { res.commissions[doc.id] = doc.data() || {}; });
-    if (eq) eq.forEach(function (doc) { var e = doc.data() || {}; e.id = doc.id; res.expenses.push(e); });
-    if (mq) mq.forEach(function (doc) { var m = doc.data() || {}; m.id = doc.id; res.manualTrips.push(m); });
+    var S = _safe();
+    var tr = function (t) { t = _slimTripForBk(t); return S ? S.trip(t) : t; };
+    q.forEach(function (doc) { res.days[doc.id] = ((doc.data() || {}).trips || []).map(tr); });
+    if (cq) cq.forEach(function (doc) { res.commissions[doc.id] = _sComm(doc.data()); });
+    if (eq) eq.forEach(function (doc) { var e = doc.data() || {}; e.id = doc.id; res.expenses.push(S ? S.expense(e) : e); });
+    if (mq) mq.forEach(function (doc) { var m = doc.data() || {}; m.id = doc.id; res.manualTrips.push(S ? S.manualTrip(m) : m); });
     res.allowFareEdit = _fareFlag(p && p.exists ? p.data() : null, ac && ac.exists ? ac.data() : null);
     return res;
   }
@@ -373,7 +379,7 @@
     var snap = await db.collection('users').doc(user.uid).collection('commissions').get();
     var applied = 0;
     snap.forEach(function (doc) {
-      var c = doc.data() || {};
+      var c = _sComm(doc.data());
       if (window.applyCommission && window.applyCommission(doc.id, c.commission || 0, c.dispatch || 0, c.fareOverride, c.payOverride)) applied++;
     });
     return applied;
@@ -420,7 +426,8 @@
     var out = [];
     if (!ready || !user) return out;
     var eq = await db.collection('users').doc(driverUid).collection('expenses').get();
-    eq.forEach(function (doc) { var e = doc.data() || {}; e.id = doc.id; out.push(e); });
+    var S = _safe();
+    eq.forEach(function (doc) { var e = doc.data() || {}; e.id = doc.id; out.push(S ? S.expense(e) : e); });
     return out;
   }
   // 寫一筆支出。傳入的 e = { id?, cat, amount, note, day, ts }；回傳最終 id。
@@ -481,8 +488,9 @@
     // includeMetadataChanges：排隊中的寫入被伺服器確認時也通知（finance 據此放掉待上傳備份）。
     return db.collection('users').doc(driverUid).collection('expenses').onSnapshot({ includeMetadataChanges: true }, function (snap) {
       var out = [], confirmed = {}, fromCache = !!(snap.metadata && snap.metadata.fromCache);
+      var S = _safe();
       snap.forEach(function (doc) {
-        var e = doc.data() || {}; e.id = doc.id; out.push(e);
+        var e = doc.data() || {}; e.id = doc.id; out.push(S ? S.expense(e) : e);
         if (!fromCache && !(doc.metadata && doc.metadata.hasPendingWrites)) confirmed[doc.id] = 1;
       });
       try { cb(out, { fromCache: fromCache, confirmed: confirmed }); } catch (_) {}
@@ -547,8 +555,9 @@
     name = (name || '').trim() || '我的車隊';
     var ref = db.collection('groups').doc();
     var gid = ref.id;
+    name = _sName(name, 40) || '我的車隊';
     await ref.set({ name: name, ownerUid: user.uid, createdAt: Date.now(), memberCount: 1 });
-    await ref.collection('members').doc(user.uid).set({ name: myName(), joinedAt: Date.now() });
+    await ref.collection('members').doc(user.uid).set({ name: _sName(myName()), joinedAt: Date.now() });
     await _saveTeamPrefs({ shareHotspots: true, groupId: gid, groupName: name });
     updateUI();
     return { groupId: gid, name: name };
@@ -563,7 +572,7 @@
       var ref = db.collection('groupInvites').doc(code);
       var snap = await ref.get();
       if (snap.exists) continue;
-      await ref.set({ groupId: t.groupId, groupName: t.name || '', by: user.uid, createdAt: Date.now(), exp: Date.now() + 30 * 864e5 });
+      await ref.set({ groupId: t.groupId, groupName: _sName(t.name, 40), by: user.uid, createdAt: Date.now(), exp: Date.now() + 30 * 864e5 });
       return code;
     }
     throw new Error('請再試一次');
@@ -586,19 +595,22 @@
     var block = _teamClaimBlock(d, user.uid, myTeam().groupId);
     if (block) throw new Error(block);
     var gref = db.collection('groups').doc(d.groupId);
-    await gref.collection('members').doc(user.uid).set({ name: myName(), joinedAt: Date.now() });
+    // 資安（v1.1.498）：members 文件帶邀請碼，Firestore 規則回查 groupInvites 驗證（沒碼＝不能自己加入別人車隊）
+    await gref.collection('members').doc(user.uid).set({ name: _sName(myName()), joinedAt: Date.now(), code: code });
     try { await gref.set({ memberCount: firebase.firestore.FieldValue.increment(1) }, { merge: true }); } catch (_) {}
-    await _saveTeamPrefs({ shareHotspots: true, groupId: d.groupId, groupName: d.groupName || '' });
+    var gName = _sName(d.groupName, 40);
+    await _saveTeamPrefs({ shareHotspots: true, groupId: d.groupId, groupName: gName });
     updateUI();
-    return { groupId: d.groupId, name: d.groupName || '' };
+    return { groupId: d.groupId, name: gName };
   }
   // 退出車隊（移除 members、memberCount −1、清 prefs.groupId 並關分享）。
   async function leaveCarTeam() {
     if (!ready || !user) return;
     var t = myTeam();
     if (t.groupId) {
-      try { await db.collection('groups').doc(t.groupId).collection('members').doc(user.uid).delete(); } catch (_) {}
+      // 先 −1 再刪 members：規則只准「成員」改 memberCount，先刪就沒資格扣（以前人數只增不減）
       try { await db.collection('groups').doc(t.groupId).set({ memberCount: firebase.firestore.FieldValue.increment(-1) }, { merge: true }); } catch (_) {}
+      try { await db.collection('groups').doc(t.groupId).collection('members').doc(user.uid).delete(); } catch (_) {}
     }
     await _saveTeamPrefs({ shareHotspots: false, groupId: null, groupName: '' });
     updateUI();
@@ -637,6 +649,7 @@
     var S = window.MaptripHotspotShare;
     if (!S) return false;
     var f = S.cellFields(lat, lng, date || new Date());
+    if (S.inPoolArea && !S.inPoolArea(f.gLat, f.gLng)) return false;   // 規則只收台灣範圍（v1.1.498）
     var writes = [];
     if (toTeam) writes.push(_gridSet(teamGridCol(), f, 1));
     if (toGlobal) writes.push(_gridSet(globalGridCol(), f, 1));
@@ -670,7 +683,10 @@
     if (!ready || !user || !col) throw new Error('尚未登入或未指定池');
     var S = window.MaptripHotspotShare;
     if (!S) return 0;
-    var cells = S.aggregateHistoryCells(pickups, BACKFILL_CAP);
+    // 規則（v1.1.498）：格子要在台灣範圍、單次最多 +500；一格不合格整批都會被拒，所以先過濾/封頂
+    var cells = S.aggregateHistoryCells(pickups, BACKFILL_CAP)
+      .filter(function (c) { return !S.inPoolArea || S.inPoolArea(c.gLat, c.gLng); })
+      .map(function (c) { if (c.delta > 500) c.delta = 500; return c; });
     var written = 0, i = 0;
     while (i < cells.length) {
       var batch = db.batch();
@@ -699,7 +715,11 @@
     // auth/invalid-credential，無法靠登入錯誤碼判斷是不是新帳號。
     // 改成「先嘗試註冊」：成功＝新帳號；已存在＝email-already-in-use→改登入。
     auth.createUserWithEmailAndPassword(email, password)
-      .then(() => { setBusy(false); toastMsg('已建立帳號並登入'); })
+      .then((cred) => {
+        setBusy(false); toastMsg('已建立帳號並登入');
+        // 資安 #6（v1.1.498）：新帳號自動寄驗證信（不強制、不擋登入；同步面板會提示未驗證＋可重寄）
+        try { var u = (cred && cred.user) || auth.currentUser; if (u && !u.emailVerified && u.sendEmailVerification) u.sendEmailVerification().catch(function () {}); } catch (_) {}
+      })
       .catch(err => {
         const code = err && err.code;
         if (code === 'auth/email-already-in-use') {
@@ -822,7 +842,7 @@
       unsubComm = db.collection('users').doc(user.uid).collection('commissions').onSnapshot(snap => {
         let changed = false;
         snap.forEach(doc => {
-          const c = doc.data() || {};
+          const c = _sComm(doc.data());
           if (window.applyCommission && window.applyCommission(doc.id, c.commission || 0, c.dispatch || 0, c.fareOverride, c.payOverride)) changed = true;
         });
         if (changed && window.refreshAfterSync) window.refreshAfterSync();
@@ -1013,7 +1033,17 @@
   function status() {
     if (!cfgValid(window.FIREBASE_CONFIG) || typeof firebase === 'undefined') return { state: 'unconfigured' };
     if (!user) return { state: 'signedout' };
-    return { state: 'signedin', email: user.email, name: profileName || user.displayName || '', needsName: needsName, cloud: cloudInfo };
+    return { state: 'signedin', email: user.email, emailVerified: !!user.emailVerified, name: profileName || user.displayName || '', needsName: needsName, cloud: cloudInfo };
+  }
+  // 資安 #6：重寄 Email 驗證信（同步面板「未驗證」提示的按鈕）。驗證完要重新整理才會更新狀態（reload user）。
+  var _verifySentAt = 0;
+  async function sendVerifyEmail() {
+    if (!ready || !user) { toastMsg('尚未登入'); return; }
+    try { await user.reload(); } catch (_) {}
+    if (user.emailVerified) { toastMsg('Email 已驗證 ✓'); updateUI(); return; }
+    if (Date.now() - _verifySentAt < 60000) { toastMsg('剛寄過，請稍候 1 分鐘再試'); return; }
+    try { await user.sendEmailVerification(); _verifySentAt = Date.now(); toastMsg('驗證信已寄到 ' + (user.email || '你的信箱') + '，點信中連結即可'); }
+    catch (e) { toastMsg(authErrMsg(e && e.code)); }
   }
 
   function updateUI() { if (window.renderSyncPanel) window.renderSyncPanel(); }
@@ -1029,7 +1059,7 @@
     readExpenses: readExpenses, writeExpense: writeExpense, deleteExpense: deleteExpense, listenExpenses: listenExpenses,
     writeManualTrip: writeManualTrip, deleteManualTrip: deleteManualTrip,
     writeBooking: writeBooking, deleteBooking: deleteBooking,
-    resetLocal: resetLocal, overwriteDays: overwriteDays, undeleteId: undeleteId,
+    resetLocal: resetLocal, overwriteDays: overwriteDays, undeleteId: undeleteId, sendVerifyEmail: sendVerifyEmail,
     // 共享熱點/車隊（Phase 1）＋全體池（Phase 2）
     myTeam: myTeam, setShareHotspots: setShareHotspots,
     shareGlobalOn: shareGlobalOn, setShareGlobal: setShareGlobal,
