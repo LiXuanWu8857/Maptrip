@@ -73,6 +73,18 @@
     }, 150);
   }
 
+  // v1.1.494：App 外檔案備份狀態（原生 App 才顯示）
+  function _fileBackupHtml() {
+    const fb = window.MaptripFileBackup && MaptripFileBackup.info && MaptripFileBackup.info();
+    if (!fb || !fb.native) return '';
+    const p = n => String(n).padStart(2, '0');
+    const t = fb.lastAt ? (d => (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()))(new Date(fb.lastAt)) : '還沒寫過';
+    if (!fb.available) return '<br><span class="sync-hint">📁 App 外檔案備份未啟用（App 外殼要加裝檔案外掛）</span>';
+    return '<br><span class="sync-hint">📁 App 外檔案備份：' + t +
+      (fb.lastErr ? ' <span style="color:#d93025">（上次失敗）</span>' : '') +
+      '<br>位置：檔案 App → 我的 iPhone → Maptrip → ' + fb.folder + '</span>';
+  }
+
   function renderSyncPanel() {
     if (!window.MaptripSync) return;
     const st = MaptripSync.status();
@@ -83,13 +95,13 @@
     if (!statusEl) return;
     const busy = MaptripSync.isBusy && MaptripSync.isBusy();
     if (st.state === 'unconfigured') {
-      statusEl.innerHTML = '雲端同步尚未設定完成，請稍後再試。';
+      statusEl.innerHTML = '雲端同步尚未設定完成，請稍後再試。' + _fileBackupHtml();
       actEl.innerHTML = '';
     } else if (st.state === 'signedout') {
       // 保留已輸入的值（重繪時不清空）
       const prevEmail = (document.getElementById('sync-email') || {}).value || '';
       const prevPw = (document.getElementById('sync-pw') || {}).value || '';
-      statusEl.innerHTML = '登入後行程會自動備份到雲端。<br>換手機或重裝 App，登入同一帳號即可還原。<br><span class="sync-hint">第一次輸入即自動建立帳號。</span>';
+      statusEl.innerHTML = '登入後行程會自動備份到雲端。<br>換手機或重裝 App，登入同一帳號即可還原。<br><span class="sync-hint">第一次輸入即自動建立帳號。</span>' + _fileBackupHtml();
       const accHtml = (window.MaptripAccounts) ? MaptripAccounts.accountsHtml(true) : '';
       const consentHtml = (window.MaptripAccounts) ? MaptripAccounts.consentHtml('sync-remember') : '';
       actEl.innerHTML = accHtml +
@@ -104,7 +116,7 @@
       const c = st.cloud || { days: 0, trips: 0 };
       statusEl.innerHTML = '已登入　<b>' + (st.email || '') + '</b><br><span class="sync-ok">✓ 行程自動同步中</span>'
         + '<br><span class="sync-hint">雲端：' + c.days + ' 天　' + c.trips + ' 趟'
-        + '　本機：' + (TripStore.bytes() / 1048576).toFixed(1) + ' MB（' + TripStore.mode() + '）</span>';
+        + '　本機：' + (TripStore.bytes() / 1048576).toFixed(1) + ' MB（' + TripStore.mode() + '）</span>' + _fileBackupHtml();
       // 「允許記帳者修改車資」開關已移到「記帳者」面板的『授權我的記帳者』區（語意相符處），此處不再放。
       // 面板改成三個可收合區塊（使用者指定）：切換帳號 / 資料 / 登出。
       //   ① 切換帳號：顯示目前登入帳號 + 已記住的其他帳號（一鍵切換）

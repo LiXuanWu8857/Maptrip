@@ -76,7 +76,11 @@
       var prev = _getDataUid();
       var dec = _switchDecision(prev, u.uid);
       _pushLocalOK = dec.pushLocalOK;          // 只有「延續同帳號」才可回推本機獨有日子
-      if (dec.clear) _clearLocalForSwitch();   // 換帳號 → 先清本機
+      if (dec.clear) {
+        // v1.1.494：清本機前先留一份 App 外的完整檔案（原生 App＋Filesystem 外掛才有；必須在清之前同步取資料）
+        try { if (window.MaptripFileBackup) MaptripFileBackup.writeNow('preswitch-' + (prev || '')); } catch (_) {}
+        _clearLocalForSwitch();                // 換帳號 → 先清本機
+      }
       _setDataUid(u.uid);
       // 記住登入過的帳號（給「免密碼快速切換」用；是否存密碼由同意欄決定，見 account-switch.js）
       try { if (window.MaptripAccounts) MaptripAccounts.onLogin(u.uid, u.email || '', u.displayName || ''); } catch (_) {}
@@ -979,7 +983,11 @@
     }
   }
 
-  function syncDays(keys) { if (ready && user && keys) keys.forEach(syncDay); }
+  function syncDays(keys) {
+    // v1.1.494：每次存檔也排一份 App 外檔案備份（原生 App；20 秒防抖）——雲端沒上去時資料仍拿得出來
+    try { if (keys && window.MaptripFileBackup) MaptripFileBackup.schedule(); } catch (_) {}
+    if (ready && user && keys) keys.forEach(syncDay);
+  }
 
   // 換日遷移專用：把指定日子的雲端文件「覆寫」成本機給定內容（不 merge、不 union）。
   // 一般 syncDay 是聯集合併（永不移除），遷移要「把某趟從舊桶搬到新桶」必須能移除舊桶那筆，

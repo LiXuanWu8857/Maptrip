@@ -112,7 +112,7 @@ try {
 <link rel="manifest" href="manifest.json">
 <title>Maptrip 行程紀錄</title>
 <!-- index.html 版本：app.js 會比對此值，偵測到舊版 index 就自動重新整理 -->
-<script>window.INDEX_VERSION = '1.1.493';</script>
+<script>window.INDEX_VERSION = '1.1.494';</script>
 <!-- v1.1.491：第三方函式庫改放自家網站 vendor/（同一個 github.io），外部 CDN 只當備援。
      血淚：2026-12-14 unpkg 連得上但「不回應」（不是斷線，onerror 不會觸發）→ 這個在 <head> 的
      樣式表擋住整頁繪製＝全白，25 秒看門狗重載又卡住＝無限重開（App 看起來像閃退）。 -->
@@ -562,6 +562,8 @@ if (typeof firebase === 'undefined' || !firebase.auth || !firebase.firestore) {
 <script>document.write('<scr' + 'ipt src="js/day-boundary.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <!-- 資料備份/還原（遷移前先匯出保存）：讀 loadTrips/MaptripSync -->
 <script>document.write('<scr' + 'ipt src="js/backup.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
+<!-- v1.1.494：App 外自動檔案備份（原生 App + @capacitor/filesystem 才啟用；App 打不開時從「檔案」App 拿得到） -->
+<script>document.write('<scr' + 'ipt src="js/file-backup.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <!-- 匯入備份（依趟 id 合併回本機/雲端、解墓碑救回被刪行程）：讀 loadTrips/serializeTrip/MaptripSync -->
 <script>document.write('<scr' + 'ipt src="js/import-backup.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <!-- 換日一次性遷移（範圍 B，把主鍵改真實日曆日）：依賴 day-boundary/backup/sync -->
