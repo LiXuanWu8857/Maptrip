@@ -1,12 +1,22 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.493**（2026-12-17）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.495**（2026-12-17）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
 
 - **Capacitor 6 hybrid App**：iOS 原生殼（WKWebView）遠端載入 GitHub Pages 網頁
   `https://lixuanwu8857.github.io/Maptrip/`。改網頁 code 不用重新打包 App。
+  - **v1.1.495 起 iOS 改「機身副本＋背景自我更新」（離線冷開 Phase 2，需新外殼）**：`native/MainViewController.swift`
+    覆寫 `instanceDescriptor()`→ `serverURL=nil`，從 App 內 `public/`（`npm run build` 產 `app-www/`）或
+    `Library/NoCloud/maptrip-ota/<v版本-commit>/` 載入，**origin 固定 `capacitor://localhost`**（資料一條龍、沒網路也開）。
+    `js/ota.js` 有網路時比 gh-pages `version.json`，較新 → GitHub API 取該 commit 檔案清單、raw 下載變動檔（驗 git blob SHA-1）
+    → `state.json` pending → **下次完全關閉 App 再開**換上；開機 20 秒寫 healthy，原生見新版連 3 次沒 healthy 自動退回。
+    **gh-pages 每一版都必須包含 `js/ota.js` 並在 index.html 載入**（ota.js 會拒收缺更新器的版本）。檔案清單規則
+    `scripts/build-app-www.js` 與 `js/ota.js _include` 要一致。Android 不變（仍遠端載入 server.url）。
+    同步面板可切回「從網路載入」（state.json mode=remote；換 origin＝本機資料互不相通）。
+  - **v1.1.494 檔案備份**：`js/file-backup.js` 用 `@capacitor/filesystem` 寫 Documents/`Maptrip備份/`（同匯出格式），
+    Info.plist 需 `UIFileSharingEnabled`、`LSSupportsOpeningDocumentsInPlace`。
 - **iOS 簽署**：免費開發者帳號，7 天憑證，每週日晚上 8 點有自動提醒（Routine）
   要接電腦用 Xcode 重新 Run。原生檔案在 `native/`（使用者的 Xcode 專案裡是複本，
   改了 `native/*.swift` 要提醒使用者換進 Xcode）。
@@ -672,7 +682,7 @@
   ③`sync.js` init `db.enablePersistence({synchronizeTabs:false}).catch()`＝Firestore 離線佇列（離線寫入排隊、連網自動補送；與既有「localStorage 備援＋開機合併」並存）。
   **資料面**：離線紀錄本就先存本機 TripStore（同 origin）＋localStorage 備份，sync onAuth/syncDays 連網自動推雲 → 只要 App 開得起來就會補上，不能換 origin（否則變孤島）。
   測試 `swoffline.js` 6 項（真實 sw.js：SW 接管、mt-cache 存入、離線取快取資源 200、**離線冷開新頁導覽 serve 到 index＝非白畫面**、未快取資源離線失敗對照）全過零 pageerror。
-  **Phase 2 待辦（根治，需接 Xcode）**：改「機身本地載入（固定 origin `capacitor://localhost`）＋背景 OTA 自我更新」—— 平常載入機身副本（離線一定開、資料一條龍），背景抓 gh-pages 最新版下次開機換上（保留免重打包）。需把完整 App 打包進 `www/`（目前只是轉圈 stub）＋原生 WKWebView 載入本地＋更新器。
+  **Phase 2 已實作（v1.1.495，見「架構」）；原說明：**：改「機身本地載入（固定 origin `capacitor://localhost`）＋背景 OTA 自我更新」—— 平常載入機身副本（離線一定開、資料一條龍），背景抓 gh-pages 最新版下次開機換上（保留免重打包）。需把完整 App 打包進 `www/`（目前只是轉圈 stub）＋原生 WKWebView 載入本地＋更新器。
 - `js/gl-compat.js` GL 全路徑保險：maplibregl 缺失→默默 return（index 驗 `MAPTRIP_GL`
   未設就走標準）；WebGL 探測失敗→return；Map 建構 throw→記 jsfail＋safeReload；
   webglcontextlost 5 秒未復原→safeReload；3D 建築（fill-extrusion）隱藏省記憶體；

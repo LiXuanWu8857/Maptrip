@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.494';
+const APP_VERSION  = '1.1.495';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -2580,7 +2580,8 @@ function boot() {
   }
   // Service Worker：攔截導覽請求，以 no-store 取得最新 index.html，
   // 永久解決 WKWebView 的 HTML 快取問題。註冊後「不」主動跳轉，避免脫離原生環境。
-  if ('serviceWorker' in navigator) {
+  // v1.1.495：iOS App 機身副本（capacitor://）不用 SW（WKWebView 自訂 scheme 不支援，檔案本來就在機身）
+  if ('serviceWorker' in navigator && location.protocol !== 'capacitor:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
     precacheLoadedAssets();   // boot 成功後，把這次載入的資源整批交給 SW 快取（離線完整可用）
   }

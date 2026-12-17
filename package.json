@@ -2,13 +2,14 @@
   "name": "maptrip",
   "version": "1.0.0",
   "private": true,
-  "description": "Maptrip 行程紀錄 — iOS / Android 原生殼（Capacitor），網頁內容遠端載入 GitHub Pages",
+  "description": "Maptrip 行程紀錄 — iOS 從機身副本載入（離線可開、背景自我更新，見 js/ota.js）；Android 仍遠端載入 GitHub Pages",
   "scripts": {
+    "build": "node scripts/build-app-www.js",
     "ios": "cap open ios",
     "android": "cap open android",
-    "sync": "cap sync",
-    "sync:ios": "cap sync ios",
-    "sync:android": "cap sync android"
+    "sync": "npm run build && cap sync",
+    "sync:ios": "npm run build && cap sync ios",
+    "sync:android": "npm run build && cap sync android"
   },
   "dependencies": {
     "@capacitor/app": "^6.0.2",

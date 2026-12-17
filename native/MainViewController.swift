@@ -9,6 +9,23 @@ class MainViewController: CAPBridgeViewController {
 
     private var hasBeenBackgrounded = false // 真的離開過背景才做死活檢查
 
+    // 離線冷開 Phase 2（v1.1.495）：從機身本地／已下載的新版載入，不走 capacitor.config.json 的 server.url。
+    // 見 MapTripOTA.swift。Android 不受影響（仍遠端載入）。
+    override open func instanceDescriptor() -> InstanceDescriptor {
+        let d = super.instanceDescriptor()
+        switch MapTripOTA.resolveLaunch() {
+        case .remote:
+            break                                   // 照 capacitor.config.json：遠端載入 GitHub Pages
+        case .bundle:
+            d.serverURL = nil                       // capacitor://localhost ← App 內 public/（機身副本）
+            if let b = MapTripOTA.bundleDir { d.appLocation = b }
+        case .snapshot(let dir):
+            d.serverURL = nil                       // capacitor://localhost ← 已下載的新版（同一個 origin，資料不變）
+            d.appLocation = dir
+        }
+        return d
+    }
+
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(LiveActivityPlugin())
     }
