@@ -1,12 +1,20 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.498**（2026-12-17）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.499**（2026-12-21）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
 
 - **Capacitor 6 hybrid App**：iOS 原生殼（WKWebView）遠端載入 GitHub Pages 網頁
   `https://lixuanwu8857.github.io/Maptrip/`。改網頁 code 不用重新打包 App。
+  - **v1.1.499 換帳號後沒抓回本機的保險＋空備份不擠掉好備份（12/20 血淚）**：12/20 晚 Gmail↔記帳切 4 次，22:50 切回後本機 0 MB、
+    歷史空白（雲端 109 天都在，手動「清除本機並重抓雲端」才回來）。模擬器實測正常流程切 6 次都抓得回，缺口是 **days 監聽出錯/沒送資料時
+    永久停止、沒補救**，且面板「雲端 N 天」從不重置（顯示上一個身分的舊數字，看不出監聽斷了）。修法 `sync.js`：`_onDaysErr` 退避重試
+    （2s→2min 共 6 次）、`healFromCloud` 登入/重抓後 15 秒、回到前景、首快照後本機仍空時自檢——`_needHealRead` 判斷要不要讀、
+    `_missingDays` 找本機缺的活趟（墓碑不算）、只寫本機 `mergeCloudIntoLocal(...,{noPush:true})` 不回推；onAuth 重置 cloudInfo/錯誤，
+    面板顯示「讀取中…／⚠ 讀取失敗（code），自動重試中」。`file-backup.js`：本機 0 趟一律不寫（latest/full/preswitch），
+    `_pruneList` 收 readdir `{name,size}`，最大那份 full 永不刪。Info.plist 兩個 key 的終端機步驟 `docs/檔案App看得到備份-Info.plist.md`。
+    測試 `tests/sync/`（switch-refill 18 項需模擬器、舊版 3 項失敗；file-backup 13 項免模擬器）。
   - **v1.1.498 資安修補（12/11 資安檢查 8 項）**：`firestore.rules` 大改——invites 不可列舉、兌換只能動 claimedBy/claimedName（未過期/未撤銷）、
     加入車隊 members 要帶 `code` 由規則回查 groupInvites、groups 只准 memberCount ±1（ownerUid 鎖死）、groupInvites 不可列舉/不可改、
     熱點格子（hotspotGrid 與 groups/*/grid）欄位/cellId/台灣範圍/單次 ≤+500、commissions/manualTrips/expenses 型別檢查。

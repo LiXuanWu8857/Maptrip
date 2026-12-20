@@ -69,6 +69,10 @@
   }
 
   function onAuth(u) {
+    _authGen++;                                // v1.1.499：身分換了 → 舊的重試/自檢計時器全部作廢
+    cloudInfo = null; _daysErr = ''; _daysRetry = 0; _healSettled = '';   // 不再沿用上一個帳號的「雲端 N 天」（12/20 面板顯示的是舊數字）
+    if (_daysRetryT) { clearTimeout(_daysRetryT); _daysRetryT = null; }
+    if (_healT) { clearTimeout(_healT); _healT = null; }
     updateUI();
     if (u) {
       // 帳號隔離：本機（IndexedDB/localStorage）不是照帳號分開的。換帳號時若不清，
@@ -85,6 +89,7 @@
       // 記住登入過的帳號（給「免密碼快速切換」用；是否存密碼由同意欄決定，見 account-switch.js）
       try { if (window.MaptripAccounts) MaptripAccounts.onLogin(u.uid, u.email || '', u.displayName || ''); } catch (_) {}
       pullAndListen(); loadProfile(); loadPrefs(); setTimeout(processInviteClaims, 1500);
+      _scheduleHeal('login', HEAL_LOGIN_MS);   // v1.1.499 保險：登入/換帳號後確認雲端行程真的抓回本機
     }
     else {
       profileName = ''; needsName = false;
@@ -95,6 +100,106 @@
       if (unsubBooking) { unsubBooking(); unsubBooking = null; }
     }
   }
+
+  // ===== 換帳號後「沒從雲端抓回本機」的保險（v1.1.499，12/20 血淚）=====
+  // 12/20 晚 Gmail↔記帳 來回切 4 次：22:17 切回有抓回，22:50 切回卻沒抓回，本機 0 MB、歷史空白，
+  // 要手動按「清除本機並重抓雲端」才回來。程式碼路徑（模擬器實測切 6 次）每次都會抓回，
+  // 所以缺口在「下載監聽沒送到資料就斷掉」時沒有任何補救：
+  //   ① days 監聽出錯（換身分當下權限錯誤、網路中斷…）＝永久停止，沒有重試
+  //   ② 面板的「雲端 N 天」從不重置，顯示的是上一個身分的舊數字，看不出監聽已經斷了
+  // 修法：監聽出錯自動重試（退避）；登入後 15 秒、回到前景時，若本機缺雲端的日子就直接讀雲端補回。
+  //   補回只「寫本機、不回推雲端」，所以不會碰雲端資料。
+  var HEAL_LOGIN_MS = 15000, HEAL_MIN_GAP_MS = 60000;
+  var RETRY_MS = [2000, 5000, 15000, 30000, 60000, 120000];
+  var _authGen = 0;            // 每次 onAuth +1；非同步回呼看到 gen 變了就放棄（避免舊帳號的結果寫進新帳號）
+  var _daysErr = '';           // 最近一次 days 監聽錯誤碼（面板顯示）
+  var _daysRetry = 0, _daysRetryT = null;
+  var _healT = null, _healBusy = false, _healAt = 0, _lastHeal = null;
+  var _healSettled = '';       // 上次自檢「沒缺」時的 雲端天數:本機天數；一樣就不再讀（有些雲端日子全是已刪趟，本機天數本來就少）
+
+  // 純函式（供測試）：雲端有、本機沒有的「活」趟（不在墓碑裡）所在的日子。
+  //   cloud/local：{ day: trips[] }；dead：Set(已刪除趟 id)。
+  function _missingDays(cloud, local, dead) {
+    var out = [];
+    Object.keys(cloud || {}).forEach(function (day) {
+      var have = {};
+      ((local || {})[day] || []).forEach(function (t) { if (t && t.id != null) have[String(t.id)] = 1; });
+      var miss = (cloud[day] || []).some(function (t) {
+        return t && t.id != null && !(dead && dead.has(t.id)) && !have[String(t.id)];
+      });
+      if (miss) out.push(day);
+    });
+    return out.sort();
+  }
+  // 純函式（供測試）：要不要花一次「讀全部雲端日子」來自檢。
+  //   監聽有送到資料、本機天數也不少於雲端 → 不用讀（省讀取次數）；其他情況都讀。
+  function _needHealRead(cloudInfo, localDayCount, daysErr) {
+    if (daysErr) return true;
+    if (!cloudInfo) return true;                       // 監聽一直沒送到資料
+    return localDayCount < (cloudInfo.days || 0);
+  }
+  function _scheduleHeal(reason, ms) {
+    if (_healT) clearTimeout(_healT);
+    var gen = _authGen;
+    _healT = setTimeout(function () { _healT = null; if (gen === _authGen) healFromCloud(reason); }, ms);
+  }
+  // 讀雲端全部日子，把本機缺的補回本機（不回推）。回傳補回的天數；沒做事回 0。
+  async function healFromCloud(reason, force) {
+    if (!ready || !user || _healBusy) return 0;
+    var localCount = Object.keys(TripStore.peekAll ? TripStore.peekAll() : getLocal()).length;
+    if (!force && !_needHealRead(cloudInfo, localCount, _daysErr)) return 0;
+    if (!force && !_daysErr && cloudInfo && _healSettled === cloudInfo.days + ':' + localCount) return 0;
+    if (!force && Date.now() - _healAt < HEAL_MIN_GAP_MS) return 0;
+    var gen = _authGen;
+    _healBusy = true; _healAt = Date.now();
+    try {
+      var snap = await daysCol().get();
+      if (gen !== _authGen || !user) return 0;          // 讀的期間換了帳號 → 丟掉
+      var cloud = {}, trips = 0;
+      snap.forEach(function (doc) { cloud[doc.id] = (doc.data() || {}).trips || []; trips += cloud[doc.id].length; });
+      if (!cloudInfo || !(snap.metadata && snap.metadata.fromCache)) cloudInfo = { days: snap.size, trips: trips, at: Date.now() };
+      var miss = _missingDays(cloud, TripStore.peekAll ? TripStore.peekAll() : getLocal(), deletedIdSet());
+      _lastHeal = { at: Date.now(), reason: reason, days: miss.length };
+      _healSettled = miss.length ? '' : (cloudInfo.days + ':' + Object.keys(TripStore.peekAll ? TripStore.peekAll() : getLocal()).length);
+      if (miss.length) {
+        var sub = {}; miss.forEach(function (d) { sub[d] = cloud[d]; });
+        mergeCloudIntoLocal(sub, false, { noPush: true });
+        log('heal ' + reason + ': 補回 ' + miss.length + ' 天');
+        toastMsg('已從雲端補回 ' + miss.length + ' 天行程');
+        try { if (window.__mtLog) window.__mtLog('sync:heal ' + reason + ' days=' + miss.length); } catch (_) {}
+      }
+      updateUI();
+      return miss.length;
+    } catch (e) {
+      log('heal fail ' + reason + ' ' + (e && e.code));
+      return 0;
+    } finally { _healBusy = false; }
+  }
+  // days 監聽出錯：記下錯誤、退避重試整組監聽，並安排一次補回自檢
+  function _onDaysErr(err) {
+    var code = (err && err.code) || 'error';
+    log('snapshot err ' + code);
+    try { if (window.__mtLog) window.__mtLog('sync:days listen err ' + code + ' retry=' + _daysRetry); } catch (_) {}
+    _daysErr = code; unsub = null;
+    updateUI();
+    if (!user || _daysRetry >= RETRY_MS.length) return;
+    var gen = _authGen, wait = RETRY_MS[_daysRetry++];
+    if (_daysRetryT) clearTimeout(_daysRetryT);
+    _daysRetryT = setTimeout(function () {
+      _daysRetryT = null;
+      if (gen !== _authGen || !user) return;
+      pullAndListen();
+      _scheduleHeal('retry', 8000);
+    }, wait);
+  }
+  // 回到前景：本機是空的、或監聽斷了 → 自檢一次（有節流）
+  try {
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'visible' || !user) return;
+      if (_daysErr && !unsub && !_daysRetryT) { _daysRetry = 0; pullAndListen(); }
+      healFromCloud('resume');
+    });
+  } catch (_) {}
 
   // ===== 帳號隔離（換帳號不再看到/回推上一個帳號的行程）=====
   var DATAUID_KEY = 'maptrip_data_uid';
@@ -168,12 +273,15 @@
     if (!ready || !user) { toastMsg('請先登入雲端'); return; }
     _clearLocalForSwitch();
     _pushLocalOK = false;                     // 剛清完、未驗證延續 → 這次不回推（避免污染雲端）
+    _authGen++; cloudInfo = null; _daysErr = ''; _daysRetry = 0;
+    if (_daysRetryT) { clearTimeout(_daysRetryT); _daysRetryT = null; }
     if (unsub) { unsub(); unsub = null; }
     if (unsubDel) { unsubDel(); unsubDel = null; }
     if (unsubComm) { unsubComm(); unsubComm = null; }
     if (unsubManual) { unsubManual(); unsubManual = null; }
     if (unsubBooking) { unsubBooking(); unsubBooking = null; }
     pullAndListen();
+    _scheduleHeal('reset', HEAL_LOGIN_MS);
     toastMsg('已清除本機並重新從雲端下載');
   }
 
@@ -891,6 +999,7 @@
           if (ch.type === 'removed') return;   // 雲端整天消失交由墓碑機制處理，不動本機
           cloud[ch.doc.id] = ch.doc.data().trips || [];
         });
+        _daysErr = ''; _daysRetry = 0;
         let tripCount = cloudInfo ? cloudInfo.trips : 0;
         if (firstSnap) {
           tripCount = 0;
@@ -899,8 +1008,10 @@
         cloudInfo = { days: snap.size, trips: tripCount, at: Date.now() };
         updateUI();
         if (Object.keys(cloud).length || firstSnap) mergeCloudIntoLocal(cloud, firstSnap);
+        // 首個快照合併完本機卻還是空的（雲端明明有）→ 很快再自檢一次
+        if (firstSnap && snap.size && !Object.keys(TripStore.peekAll ? TripStore.peekAll() : getLocal()).length) _scheduleHeal('empty-after-merge', 3000);
         firstSnap = false;
-      }, err => log('snapshot err ' + (err && err.code)));
+      }, _onDaysErr);
     } catch (e) { log('listen failed'); }
   }
 
@@ -943,7 +1054,8 @@
     } catch (e) { log('delTrip fail ' + day + ' ' + (e && e.code)); }
   }
 
-  function mergeCloudIntoLocal(cloud, includeLocalOnly) {
+  function mergeCloudIntoLocal(cloud, includeLocalOnly, opts) {
+    const noPush = !!(opts && opts.noPush);   // 補回（heal）只寫本機，不回推雲端
     const local = getLocal();
     let changed = false;
     const toPush = [];
@@ -957,7 +1069,7 @@
       // 雲端與瘦身後的合併結果不同（缺趟或仍是胖資料）→ 回推，雲端也跟著瘦身。
       // 但「本機獨有日子」只在延續同帳號（_pushLocalOK）時才回推——否則會把上一個帳號
       // 殘留在本機的行程灌進現在這個帳號的雲端（跨帳號污染）。
-      if (_pushLocalOK && JSON.stringify(merged) !== JSON.stringify(cloud[day] || [])) toPush.push(day);
+      if (!noPush && _pushLocalOK && JSON.stringify(merged) !== JSON.stringify(cloud[day] || [])) toPush.push(day);
       if (JSON.stringify(merged) !== JSON.stringify(local[day] || [])) {
         if (merged.length) local[day] = merged; else delete local[day];
         changed = true;
@@ -1033,7 +1145,7 @@
   function status() {
     if (!cfgValid(window.FIREBASE_CONFIG) || typeof firebase === 'undefined') return { state: 'unconfigured' };
     if (!user) return { state: 'signedout' };
-    return { state: 'signedin', email: user.email, emailVerified: !!user.emailVerified, name: profileName || user.displayName || '', needsName: needsName, cloud: cloudInfo };
+    return { state: 'signedin', email: user.email, emailVerified: !!user.emailVerified, name: profileName || user.displayName || '', needsName: needsName, cloud: cloudInfo, cloudErr: _daysErr, lastHeal: _lastHeal };
   }
   // 資安 #6：重寄 Email 驗證信（同步面板「未驗證」提示的按鈕）。驗證完要重新整理才會更新狀態（reload user）。
   var _verifySentAt = 0;
@@ -1059,7 +1171,7 @@
     readExpenses: readExpenses, writeExpense: writeExpense, deleteExpense: deleteExpense, listenExpenses: listenExpenses,
     writeManualTrip: writeManualTrip, deleteManualTrip: deleteManualTrip,
     writeBooking: writeBooking, deleteBooking: deleteBooking,
-    resetLocal: resetLocal, overwriteDays: overwriteDays, undeleteId: undeleteId, sendVerifyEmail: sendVerifyEmail,
+    resetLocal: resetLocal, healFromCloud: healFromCloud, _missingDays: _missingDays, _needHealRead: _needHealRead, overwriteDays: overwriteDays, undeleteId: undeleteId, sendVerifyEmail: sendVerifyEmail,
     // 共享熱點/車隊（Phase 1）＋全體池（Phase 2）
     myTeam: myTeam, setShareHotspots: setShareHotspots,
     shareGlobalOn: shareGlobalOn, setShareGlobal: setShareGlobal,

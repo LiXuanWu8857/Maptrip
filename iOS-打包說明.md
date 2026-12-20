@@ -50,6 +50,9 @@ Xcode 開啟後：
 - `Team` 選你的 Apple ID（沒有的話點 `Add an Account` 用你的 Apple ID 登入，免費）
 - `Bundle Identifier` 改成獨一無二的，例如 `com.你的名字.maptrip`
 
+**(d) 讓「檔案」App 看得到備份資料夾** — Info.plist 加 `UIFileSharingEnabled`、`LSSupportsOpeningDocumentsInPlace`（都設 YES），
+少了就看不到 `Maptrip備份`（12/20 踩過）。終端機一次加好的指令見 `docs/檔案App看得到備份-Info.plist.md`。
+
 ### 5. 裝到 iPhone
 - iPhone 用線接上 Mac（第一次要在 iPhone 上點「信任這台電腦」）
 - Xcode 左上選擇你的 iPhone 當目標裝置

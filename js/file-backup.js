@@ -7,6 +7,9 @@
  *   Maptrip備份/maptrip-full-YYYYMMDD.json 全部資料，每天第一次寫，保留最新 3 份
  *   Maptrip備份/maptrip-preswitch-*.json   換帳號清本機前、還有沒上雲的日子時的完整快照（不自動刪）
  * 檔案格式與「⬇️ 匯出備份」相同（kind:'backup'），可直接用網頁版「📥 匯入備份」救回。
+ * v1.1.499（12/20 血淚）：本機是空的（換帳號清掉、還沒從雲端抓回）時，以前照樣寫 0 趟的 latest/full/preswitch，
+ *   空的 full 每天擠掉一份有資料的，約 3 天就把好備份全刪光。現在：本機 0 趟一律不寫（保留上一份有資料的檔），
+ *   輪替刪 maptrip-full 時也永遠留住「最大的那份」（＝資料最多的），就算之後寫進幾份比較小的也不會把它擠掉。
  * Info.plist 開了 UIFileSharingEnabled＋LSSupportsOpeningDocumentsInPlace 後，
  * 這個資料夾會出現在「檔案」App →「我的 iPhone」→ Maptrip，以及 Mac Finder 的 iPhone「檔案」分頁。
  *
@@ -19,7 +22,7 @@
   var DIR = 'Maptrip備份';
   var RECENT_DAYS = 14, KEEP_FULL = 3, DEBOUNCE_MS = 20000;
   var LAST_KEY = 'maptrip_filebackup_at', FULLDAY_KEY = 'maptrip_filebackup_fullday';
-  var _timer = null, _busy = false, _lastErr = '';
+  var _timer = null, _busy = false, _lastErr = '', _lastSkip = 0;
 
   function _fs() {
     try {
@@ -40,10 +43,22 @@
     Object.keys(days || {}).forEach(function (k) { if (k >= cutoffKey) out[k] = days[k]; });
     return out;
   }
-  // 純函式：完整備份檔中要刪掉的（依檔名日期，保留最新 keep 份；只碰 maptrip-full- 開頭）
-  function _pruneList(names, keep) {
-    var full = (names || []).filter(function (n) { return /^maptrip-full-\d{8}\.json$/.test(n); }).sort();
-    return full.length > keep ? full.slice(0, full.length - keep) : [];
+  // 純函式：完整備份檔中要刪掉的（依檔名日期，保留最新 keep 份；只碰 maptrip-full- 開頭）。
+  //   entries：檔名字串，或 readdir 的 { name, size }。有 size 時，最大的那份（資料最多）永遠不刪。
+  function _pruneList(entries, keep) {
+    var full = (entries || []).map(function (e) { return typeof e === 'string' ? { name: e, size: -1 } : { name: e && e.name, size: (e && +e.size) || 0 }; })
+      .filter(function (e) { return /^maptrip-full-\d{8}\.json$/.test(e.name || ''); })
+      .sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
+    if (full.length <= keep) return [];
+    var biggest = null;
+    full.forEach(function (e) { if (e.size > 0 && (!biggest || e.size > biggest.size)) biggest = e; });
+    return full.slice(0, full.length - keep)
+      .filter(function (e) { return e !== biggest; })
+      .map(function (e) { return e.name; });
+  }
+  // 純函式：資料裡總共幾趟（0 趟＝本機是空的，不寫備份）
+  function _tripCount(days) {
+    var n = 0; Object.keys(days || {}).forEach(function (d) { n += ((days || {})[d] || []).length; }); return n;
   }
 
   function _collect() {
@@ -71,6 +86,8 @@
     try {
       var now = Date.now();
       var all = _collect();   // 同步取資料（換帳號會緊接著清本機，必須在第一個 await 之前拿到）
+      // v1.1.499：本機 0 趟 → 什麼都不寫（不蓋掉 latest、不產生空的 full、不留空的 preswitch）
+      if (!_tripCount(all && all.days)) { _lastSkip = now; return false; }
       var cutoff = _ymd(now - RECENT_DAYS * 86400000);
       if (pre) await _write(fs, 'maptrip-preswitch-' + _stamp(now) + '.json', all);
       await _write(fs, 'maptrip-latest.json', _withDays(all, _pickRecent(all.days, cutoff)));
@@ -80,8 +97,7 @@
         localStorage.setItem(FULLDAY_KEY, today);
         try {
           var ls = await fs.readdir({ path: DIR, directory: 'DOCUMENTS' });
-          var names = (ls && ls.files || []).map(function (f) { return typeof f === 'string' ? f : f.name; });
-          var del = _pruneList(names, KEEP_FULL);
+          var del = _pruneList((ls && ls.files) || [], KEEP_FULL);
           for (var i = 0; i < del.length; i++) { try { await fs.deleteFile({ path: DIR + '/' + del[i], directory: 'DOCUMENTS' }); } catch (_) {} }
         } catch (_) {}
       }
@@ -105,7 +121,7 @@
 
   function info() {
     var at = 0; try { at = +localStorage.getItem(LAST_KEY) || 0; } catch (_) {}
-    return { native: _isNative(), available: !!_fs(), lastAt: at, lastErr: _lastErr, folder: DIR };
+    return { native: _isNative(), available: !!_fs(), lastAt: at, lastErr: _lastErr, lastSkipEmpty: _lastSkip, folder: DIR };
   }
 
   // 開機 15 秒後寫一份；切到背景時（例如換去導航 App）也補寫一份最新的
@@ -116,5 +132,5 @@
     });
   } catch (_) {}
 
-  global.MaptripFileBackup = { writeNow: writeNow, schedule: schedule, info: info, _pickRecent: _pickRecent, _pruneList: _pruneList };
+  global.MaptripFileBackup = { writeNow: writeNow, schedule: schedule, info: info, _pickRecent: _pickRecent, _pruneList: _pruneList, _tripCount: _tripCount };
 })(window);

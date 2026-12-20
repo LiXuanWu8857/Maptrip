@@ -82,6 +82,7 @@
     if (!fb.available) return '<br><span class="sync-hint">📁 App 外檔案備份未啟用（App 外殼要加裝檔案外掛）</span>';
     return '<br><span class="sync-hint">📁 App 外檔案備份：' + t +
       (fb.lastErr ? ' <span style="color:#d93025">（上次失敗）</span>' : '') +
+      (fb.lastSkipEmpty && fb.lastSkipEmpty > (fb.lastAt || 0) ? ' <span style="color:#e8710a">（本機沒有行程，沒有覆蓋舊備份）</span>' : '') +
       '<br>位置：檔案 App → 我的 iPhone → Maptrip → ' + fb.folder + '</span>';
   }
 
@@ -118,13 +119,17 @@
         '<button class="sync-google" ' + (busy ? 'disabled' : '') + ' onclick="submitSyncLogin()">' +
         (busy ? '登入中…' : '登入 / 註冊') + '</button>';
     } else {
-      const c = st.cloud || { days: 0, trips: 0 };
+      const c = st.cloud;
+      // v1.1.499：雲端摘要換帳號時會重置；還沒讀到顯示「讀取中」，監聽出錯顯示錯誤碼（會自動重試）
+      const cloudTxt = st.cloudErr
+        ? '<span style="color:#e8710a">⚠ 讀取失敗（' + _esc(st.cloudErr) + '），自動重試中</span>'
+        : (c ? (c.days + ' 天　' + c.trips + ' 趟') : '讀取中…');
       // 資安 #6/#7（v1.1.498）：email 逸出；未驗證就提示＋重寄鈕（不擋使用）
       const verifyHtml = (st.email && st.emailVerified === false)
         ? '<br><span class="sync-hint" style="color:#e8710a">⚠ Email 尚未驗證</span> <a href="#" onclick="MaptripSync.sendVerifyEmail();return false">寄驗證信</a>'
         : '';
       statusEl.innerHTML = '已登入　<b>' + _esc(st.email || '') + '</b>' + verifyHtml + '<br><span class="sync-ok">✓ 行程自動同步中</span>'
-        + '<br><span class="sync-hint">雲端：' + c.days + ' 天　' + c.trips + ' 趟'
+        + '<br><span class="sync-hint">雲端：' + cloudTxt
         + '　本機：' + (TripStore.bytes() / 1048576).toFixed(1) + ' MB（' + TripStore.mode() + '）</span>' + _fileBackupHtml() + _otaHtml();
       // 「允許記帳者修改車資」開關已移到「記帳者」面板的『授權我的記帳者』區（語意相符處），此處不再放。
       // 面板改成三個可收合區塊（使用者指定）：切換帳號 / 資料 / 登出。
