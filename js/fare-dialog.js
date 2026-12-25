@@ -137,10 +137,14 @@
     const cardBtn = document.getElementById('fare-card');
     const skipBtn = document.getElementById('fare-skip');
 
+    const resumeBtn = document.getElementById('fare-resume');
+    const hideResume = () => { if (resumeBtn) { resumeBtn.style.display = 'none'; resumeBtn.onclick = null; } };
+
     const save = (fare, paymentMethod, label) => {
       // 行程在 endTrip 時已落盤；這裡立即關閉對話框，車資與貼路在背景補上
       const ex = _readFareExtra();
       const tp = _readTip();
+      hideResume();
       document.getElementById('fare-overlay').style.display = 'none';
       document.getElementById('fare-dialog').classList.remove('show');
       finalizeSavedTrip(trip, fare, paymentMethod, label || '', ex.commission, ex.dispatch, tp.tip, tp.tipMethod);
@@ -148,6 +152,18 @@
 
     bindCashButton(cashBtn, 'cash', (pm) => save(parseInt(document.getElementById('fare-input').value) || 0, pm));
     cardBtn.onclick = () => save(parseInt(document.getElementById('fare-input').value) || 0, 'card');
+    // 繼續行程（v1.1.500）：誤按結束 → 撤回這次結束、回到計程中，時間/里程/軌跡接著累積
+    if (resumeBtn) {
+      const canResume = !!(global.MaptripRecorder && MaptripRecorder.resumeTrip);
+      resumeBtn.style.display = canResume ? '' : 'none';
+      resumeBtn.onclick = () => {
+        hideResume();
+        document.getElementById('fare-overlay').style.display = 'none';
+        document.getElementById('fare-dialog').classList.remove('show');
+        try { document.getElementById('fare-input').blur(); } catch (_) {}
+        MaptripRecorder.resumeTrip(trip);
+      };
+    }
     // 其他：輸入名稱（如「騎腳踏車」），不需金額，時間照算進工作時間
     skipBtn.onclick = () => {
       const name = (prompt('輸入名稱（例如：騎腳踏車）', '') || '').trim();

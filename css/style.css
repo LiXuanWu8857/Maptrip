@@ -1221,6 +1221,14 @@ textarea.bk-in { resize: vertical; }
   text-align: center; color: #202124; border-bottom: 1px solid rgba(0,0,0,0.06);
   margin-bottom: 14px;
 }
+/* 繼續行程（v1.1.500）：誤按結束時撤回、回到計程中。放標題列右側，離付款鈕遠，不易誤觸 */
+#fare-resume {
+  position: absolute; top: 14px; right: 16px;
+  background: #fff4e5; color: #b06000; border: 1.5px solid #f9ab00;
+  border-radius: 999px; padding: 5px 12px; font-size: 0.82rem; font-weight: 700;
+  font-family: inherit; cursor: pointer; touch-action: manipulation;
+}
+#fare-resume:active { opacity: 0.8; }
 #fare-summary { margin-bottom: 18px; }
 .fare-row {
   display: flex; justify-content: space-between; align-items: center;
@@ -1579,6 +1587,7 @@ textarea.bk-in { resize: vertical; }
   .cb-btns { border-top-color: rgba(255,255,255,0.06); }
   #fare-dialog { background: #1a1a1a; border-top-color: rgba(255,255,255,0.07); }
   #fare-header { color: #e8eaed; border-bottom-color: rgba(255,255,255,0.06); }
+  #fare-resume { background: #3a2a10; color: #fdd663; border-color: #b06000; }
   .fare-label { color: #9aa0a6; }
   .fare-row span:last-child { color: #e8eaed; }
   #fare-input-row { background: #252525; border-color: rgba(255,255,255,0.12); }

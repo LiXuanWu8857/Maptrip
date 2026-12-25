@@ -230,7 +230,8 @@
   }
 
   // 明確從本機移除某趟（供刪除使用，不會被合併存檔／雲端救回）
-  function removeTripFromStorage(id) {
+  // opts.noTrash：「繼續行程」撤回剛結束的那趟時不進回收桶（那趟會以新 id 接著記錄，復原會變重複）
+  function removeTripFromStorage(id, opts) {
     addDeletedId(id);   // 先立墓碑，避免同步又加回來
     const S = window.TripStore;
     const peek = (S && S.peekAll) ? S.peekAll() : loadTrips();   // 唯讀掃描找出該趟在哪天（免 clone 整個歷史）
@@ -239,7 +240,7 @@
       if (!Array.isArray(peek[day])) return;
       const hit = peek[day].find(t => t && t.id === id);
       if (!hit) return;   // 這天沒有該趟 → 原封不動
-      if (window.MaptripTrash) { try { MaptripTrash.push(hit, day); } catch (_) {} }   // ★ 先進回收桶（24h 可復原）再刪
+      if (window.MaptripTrash && !(opts && opts.noTrash)) { try { MaptripTrash.push(hit, day); } catch (_) {} }   // ★ 先進回收桶（24h 可復原）再刪
       const arr = ((S && S.getDay) ? S.getDay(day) : peek[day].slice()).filter(t => t.id !== id);   // 只拷貝這一天
       affected.push(day);
       if (arr.length) changed[day] = arr; else del.push(day);

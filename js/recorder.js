@@ -251,6 +251,8 @@
   function endTrip(fromFloat) {
     const at = A();
     if (!at) return;
+    // 記下結束前的預約狀態（「繼續行程」撤回時還原）
+    try { global.MaptripBooking && MaptripBooking.noteTripEnd && MaptripBooking.noteTripEnd(); } catch (_) {}
     clearActiveTrip();   // 行程正式結束，清掉復原暫存
     clearInterval(timerTick);  timerTick = null;
     liveAct()?.endTrip();
@@ -442,6 +444,65 @@
     toast('已接回記錄中的行程');
   }
 
+  // ===== 繼續行程（v1.1.500）：行程完成頁按「↩ 繼續行程」→ 撤回這次結束，接回計程 =====
+  // 誤按結束時用。時間從原本的開始時間接著算、軌跡與里程接在原本後面（結束到按繼續之間沒收 GPS，
+  // 下一個點會直線接上）。endTrip 已把這趟落盤＋上雲，這裡要整趟撤回：地圖線、今日清單、本機、
+  // 雲端（removeTripFromStorage 立墓碑＋deleteTripFromCloud，記帳者端也跟著消失），不進回收桶。
+  // 接回的行程換「新 id」——舊 id 已立墓碑，沿用的話之後結束存檔會被墓碑濾掉（＝掉行程）。
+  function resumeTrip(trip) {
+    if (A()) { toast('已有行程在記錄中'); return false; }
+    if (!trip || !Array.isArray(trip.coords) || !trip.coords.length || !trip.startTime) {
+      toast('這趟無法繼續'); return false;
+    }
+    if (pendingFareTrip && pendingFareTrip.id === trip.id) pendingFareTrip = null;
+
+    // 1) 撤回剛落盤的那趟
+    const today = ctx.getTodayTrips();
+    const i = today.findIndex(t => t && t.id === trip.id);
+    const mem = i >= 0 ? today[i] : trip;
+    const layers = ctx.getAllMapLayers();
+    (mem._layers || []).forEach(l => {
+      try { M().removeLayer(l); } catch (_) {}
+      const j = layers.indexOf(l);
+      if (j >= 0) layers.splice(j, 1);
+    });
+    mem._layers = [];
+    if (i >= 0) today.splice(i, 1);
+    try { removeTripFromStorage(trip.id, { noTrash: true }); } catch (_) {}
+
+    // 2) 接回記錄中（座標用結束前的原始軌跡，含每點時間）
+    const coords = trip.coords.map(c => ({ ...c }));
+    ctx.setActiveSnapPending(false);
+    ctx.setActive({ id: Date.now(), startTime: trip.startTime, coords: coords });
+    ctx.setActivePolyline(L.polyline(coords.map(c => [c.lat, c.lng]),
+      { color: '#1A73E8', weight: 5, opacity: 0.9 }).addTo(M()));
+    setAutoFollow(true);
+    const startBtn = document.getElementById('start-btn');
+    startBtn.onclick = () => endTrip();
+    startBtn.querySelector('.ctrl-icon').textContent = '■';
+    startBtn.querySelector('.ctrl-label').textContent = '結束';
+    startBtn.classList.add('recording');
+    document.getElementById('rec-banner').style.display = 'flex';
+    // 預約：誤結束時被標成完成的那筆、和「正在跑哪一筆」一起還原
+    try { global.MaptripBooking && MaptripBooking.undoTripEnd && MaptripBooking.undoTripEnd(); } catch (_) {}
+    try { global.MaptripBooking && MaptripBooking._updateOnMap && MaptripBooking._updateOnMap(); } catch (_) {}
+    clearInterval(timerTick);
+    timerTick = setInterval(refreshRecBanner, 1000);
+    refreshRecBanner();
+    requestWakeLock();
+    const elapsed = Math.floor((Date.now() - trip.startTime) / 1000);
+    const distance = Math.round(calcTotalDist(coords));
+    // 動態島：startTrip 會從 0 起算，緊接著補上真正的時間/里程
+    try { const la = liveAct(); if (la) { Promise.resolve(la.startTrip && la.startTrip()).then(() => la.updateTrip && la.updateTrip({ elapsed, distance })).catch(() => {}); } } catch (_) {}
+    try { floatWin()?.showRecording({ elapsed, distance }).catch(() => {}); } catch (_) {}
+    try { global.MaptripRoute && global.MaptripRoute.onTripResumed && global.MaptripRoute.onTripResumed(); } catch (_) {}
+    saveActiveTrip(true);   // 立即存復原暫存（App 被殺也接得回來）
+    try { updateTopBar(); } catch (_) {}
+    try { const ts = document.getElementById('trip-sheet'); if (ts && ts.style.display !== 'none') renderTripSheet(); } catch (_) {}
+    toast('已繼續行程，時間和里程接著算');
+    return true;
+  }
+
   // 浮窗數字鍵盤按「確定/略過」後：把車資補進「已落盤」的那趟並貼路
   async function saveFloatFare(fare, paymentMethod, dispatch) {
     const trip = pendingFareTrip;
@@ -477,6 +538,7 @@
     startTrip: startTrip,
     beginRecording: beginRecording,
     endTrip: endTrip,
+    resumeTrip: resumeTrip,
     requestWakeLock: requestWakeLock,
     handleWidgetUrl: handleWidgetUrl,
     widgetStart: widgetStart,

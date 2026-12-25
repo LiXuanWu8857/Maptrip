@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.499';
+const APP_VERSION  = '1.1.500';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -662,6 +662,7 @@ function _readTip() { return MaptripFareDialog._readTip(); }
 function _setTip(tip, method) { return MaptripFareDialog._setTip(tip, method); }
 function _showCommissionField(show) { return MaptripFareDialog._showCommissionField(show); }
 function showFareDialog(trip) { return MaptripFareDialog.showFareDialog(trip); }
+function _hideFareResume() { const b = document.getElementById('fare-resume'); if (b) b.style.display = 'none'; }
 
 function saveTripFinal(trip) {
   if (todayTrips.length > 0) {
@@ -1263,6 +1264,7 @@ function editFare(e, idx) {
   _showCommissionField(true);   // 編輯時可改抽成
   cashBtn.disabled = false; cardBtn.disabled = false;
   skipBtn.textContent = '取消'; skipBtn.disabled = false;
+  _hideFareResume();   // 編輯舊趟不顯示「繼續行程」
 
   document.getElementById('fare-overlay').style.display = 'block';
   document.getElementById('fare-dialog').classList.add('show');
@@ -1318,6 +1320,7 @@ function editHistoryFare(e, day, idx) {
   _showCommissionField(true);   // 編輯時可改抽成
   cashBtn.disabled = false; cardBtn.disabled = false;
   skipBtn.textContent = '取消'; skipBtn.disabled = false;
+  _hideFareResume();   // 編輯舊趟不顯示「繼續行程」
 
   document.getElementById('fare-overlay').style.display = 'block';
   document.getElementById('fare-dialog').classList.add('show');
@@ -2194,7 +2197,7 @@ async function retrySnapBacklog(maxTrips = 5) {
 // 本機儲存用量（bytes，UTF-16 估算）
 // storageBytes / addDeletedId / removeTripFromStorage / DELETED_KEY 已隨 storage.js 搬入。
 function storageBytes() { return MaptripStorage.storageBytes(); }
-function removeTripFromStorage(id) { return MaptripStorage.removeTripFromStorage(id); }
+function removeTripFromStorage(id, opts) { return MaptripStorage.removeTripFromStorage(id, opts); }
 
 function loadTodayFromStorage() {
   let saved = [];

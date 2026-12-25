@@ -492,6 +492,12 @@
     if (_dom) _dom.el.classList.remove('rec');
     return true;
   }
+  // v1.1.500 行程完成頁按「繼續行程」：撤回「完成行程」，導航照跑、不要等車資存好就結束導航
+  function onTripResumed() {
+    if (!_st) return;
+    _st.finPending = false;
+    if (_dom) _dom.el.classList.toggle('rec', _recording());
+  }
   // recorder.finalizeSavedTrip 存好車資後呼叫
   function onTripSaved() {
     if (_st && _st.finPending) { _log('finish done'); stop(); }
@@ -551,7 +557,7 @@
 
   global.MaptripRoute = {
     start: start, stop: stop, overview: overview, restore: restore, peek: peek,
-    finishTrip: finishTrip, onTripSaved: onTripSaved, turnFlat: turnFlat,
+    finishTrip: finishTrip, onTripSaved: onTripSaved, onTripResumed: onTripResumed, turnFlat: turnFlat,
     active: function () { return !!_st; },
     _state: function () { return _st; },
     _tick: _tick,

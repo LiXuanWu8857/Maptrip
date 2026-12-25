@@ -405,7 +405,34 @@
   }
   // 從預約清單卡「完成」：結束這筆的行程並標記完成，關清單→走主頁結束流程（跳車資輸入）。
   // 不倚賴 _activeBookingId（±20 分後備配對時它可能是空的），直接對 id 結案。
+  // 「繼續行程」撤回用（v1.1.500）：結束行程前記下「正在跑哪一筆」和被標完成那筆的原狀態
+  var _lastEnd = null;
+  function _rememberEnd(doneId) {
+    var b = doneId ? get(doneId) : null;
+    _lastEnd = { at: Date.now(), activeId: _activeBookingId,
+                 doneId: b ? b.id : null, prevStatus: b ? b.status : null, prevDoneAt: b ? b.doneAt : null };
+  }
+  // recorder.endTrip 每次結束都會叫；預約自己的「完成」剛記過（3 秒內）就不覆蓋
+  function noteTripEnd() {
+    if (_lastEnd && Date.now() - _lastEnd.at < 3000) return;
+    _rememberEnd(null);
+  }
+  function undoTripEnd() {
+    var e = _lastEnd; _lastEnd = null;
+    if (!e || Date.now() - e.at > 6 * 3600 * 1000) return false;
+    if (e.doneId) {
+      var b = get(e.doneId);
+      if (b && b.status === 'done') {
+        b.status = e.prevStatus || 'pending';
+        if (e.prevDoneAt) b.doneAt = e.prevDoneAt; else delete b.doneAt;
+        save(b);
+      }
+    }
+    if (e.activeId) _setActiveBk(e.activeId);
+    return true;
+  }
   function finishFromList(id) {
+    _rememberEnd(id);
     var b = get(id);
     if (b && b.status !== 'cancelled') { b.status = 'done'; b.doneAt = Date.now(); save(b); }
     _setActiveBk(null);
@@ -414,6 +441,7 @@
   }
   function endFromMap() {
     // 從預約開始的行程結束 → 該筆自動標記完成（縮到清單最下面）
+    _rememberEnd(_activeBookingId);
     if (_activeBookingId) { var b = get(_activeBookingId); if (b && b.status !== 'cancelled') { b.status = 'done'; b.doneAt = Date.now(); save(b); } }
     _setActiveBk(null);
     try { if (global.endTrip) global.endTrip(); } catch (_) {}
@@ -1019,7 +1047,7 @@
     all: all, get: get, byDay: byDay, upcomingCount: upcomingCount,
     navigate: navigate, call: call, shareConfirm: shareConfirm, copyReminder: copyReminder, toggleDay: toggleDay,
     openFromMap: openFromMap, startFromMap: startFromMap, startFromList: startFromList,
-    finishFromList: finishFromList, endFromMap: endFromMap,
+    finishFromList: finishFromList, endFromMap: endFromMap, noteTripEnd: noteTripEnd, undoTripEnd: undoTripEnd,
     _saveForm: _saveForm, _deleteForm: _deleteForm, _addReminder: _addReminder, _rmReminder: _rmReminder,
     _addDest: _addDest, _rmDest: _rmDest, _moveDest: _moveDest, _reorderDest: _reorderDest, _flightLookup: _flightLookup, _flightApply: _flightApply,
     _tickReminders: _tickReminders, _updateBadge: _updateBadge, _updateOnMap: _updateOnMap, _syncRecInfo: _syncRecInfo,

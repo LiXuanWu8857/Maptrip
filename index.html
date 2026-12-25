@@ -116,7 +116,7 @@ try {
 <link rel="manifest" href="manifest.json">
 <title>Maptrip 行程紀錄</title>
 <!-- index.html 版本：app.js 會比對此值，偵測到舊版 index 就自動重新整理 -->
-<script>window.INDEX_VERSION = '1.1.499';</script>
+<script>window.INDEX_VERSION = '1.1.500';</script>
 <!-- v1.1.491：第三方函式庫改放自家網站 vendor/（同一個 github.io），外部 CDN 只當備援。
      血淚：2026-12-14 unpkg 連得上但「不回應」（不是斷線，onerror 不會觸發）→ 這個在 <head> 的
      樣式表擋住整頁繪製＝全白，25 秒看門狗重載又卡住＝無限重開（App 看起來像閃退）。 -->
@@ -442,6 +442,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 <div id="fare-dialog">
   <div class="sheet-handle"></div>
   <div id="fare-header">行程完成</div>
+  <button type="button" id="fare-resume" style="display:none" aria-label="繼續行程">↩ 繼續行程</button>
   <div id="fare-summary">
     <div class="fare-row">
       <span class="fare-label">開始</span><span id="fs-start"></span>
