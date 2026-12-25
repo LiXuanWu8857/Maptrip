@@ -1,0 +1,31 @@
+// MaptripSafe 單元測試 + manual-trips 整合（node）
+const path = require('path'), assert = require('assert');
+const repo = path.resolve(process.argv[2] || ".");
+global.localStorage = { _s: {}, getItem(k) { return this._s[k] || null; }, setItem(k, v) { this._s[k] = String(v); } };
+global.localStorage.setItem('maptrip_manual', JSON.stringify([{ id: 'x"><img src=x onerror=alert(1)>', fare: '<b>', paymentMethod: '"><svg>', startTime: 1765900000000, day: '2026-12-17', label: '<script>x</script>正常備註' }]));
+require(path.join(repo, 'js/safe-data.js'));
+require(path.join(repo, 'js/manual-trips.js'));
+const S = globalThis.MaptripSafe, M = globalThis.MaptripManual;
+let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; console.log('  ✓', m); };
+ok(S.text('<img src=x onerror="a">加油&') === 'img src=x onerror=a加油&', 'text 去掉 < > " 保留中文');
+ok(S.text('x'.repeat(500), 200).length === 200, 'text 限長');
+ok(S.num('12') === 12 && S.num('<b>') === 0 && S.num(NaN) === 0 && S.num({}) === 0, 'num 只收有限數字');
+ok(S.pay('card') === 'card' && S.pay('"><svg>') === '', 'pay 白名單');
+const c = S.commission({ commission: '<x>', dispatch: 10, fareOverride: '<b>9</b>', payOverride: '"><img>' });
+ok(c.commission === 0 && c.dispatch === 10 && !('fareOverride' in c) && !('payOverride' in c), 'commission：壞值丟掉（applyCommission 不會寫進 days）');
+const c2 = S.commission({ commission: 20, fareOverride: null, payOverride: null });
+ok(c2.fareOverride === null && c2.payOverride === null, 'commission：null＝清除覆蓋保留');
+const c3 = S.commission({ fareOverride: 250, payOverride: 'voucher' });
+ok(c3.fareOverride === 250 && c3.payOverride === 'voucher', 'commission：合法值照收');
+ok(S.docId('bk1_1765"><img') === 'bk1_1765img', 'docId 只留安全字元');
+const t = S.trip({ id: 1765, fare: 100, paymentMethod: 'cash', label: '"><img onerror=x>', coords: [[1, 2]], pickup: { a: 1 } });
+ok(t.id === 1765 && t.fare === 100 && t.label === 'img onerror=x' && Array.isArray(t.coords) && t.pickup.a === 1, 'trip：字串消毒、結構保留');
+const e = S.expense({ id: 'a', cat: 'fuel', amount: '500', note: '<i>x</i>', day: '2026-12-17' });
+ok(e.amount === 500 && e.note === 'ix/i' && e.cat === 'fuel', 'expense 消毒');
+// manual-trips：冷啟動讀到舊的髒快取 → 也被消毒
+const all = M.all();
+ok(all.length === 1 && !/[<>"]/.test(all[0].id + all[0].label + all[0].paymentMethod) && all[0].fare === 0 && all[0].paymentMethod === 'cash', 'manual-trips：localStorage 舊髒資料載入時消毒');
+M.set([{ id: 'bk1_1', fare: 300, paymentMethod: 'card', startTime: 1765900000000, day: '2026-12-17', label: '補登' }]);
+const d = M.forDay('2026-12-17');
+ok(d.length === 1 && d[0].fare === 300 && d[0].paymentMethod === 'card' && d[0].label === '補登', 'manual-trips：正常資料不受影響');
+console.log(`\n${n} 過 / 0 失敗`);
