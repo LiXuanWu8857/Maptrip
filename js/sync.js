@@ -68,7 +68,7 @@
       db = firebase.firestore();
       // 離線佇列：離線時的讀取走本地快取、寫入自動排隊，連網後 Firestore 自己補送。
       // 失敗（多分頁/環境不支援）就安靜略過，不影響既有「localStorage 備援＋開機合併」路徑。
-      // v1.1.504：不再開啟 Firestore 的 IndexedDB 離線快取。12/26 21:29、23:44 兩次「INTERNAL ASSERTION FAILED:
+      // v1.1.505：不再開啟 Firestore 的 IndexedDB 離線快取。12/26 21:29、23:44 兩次「INTERNAL ASSERTION FAILED:
       //   Unexpected state」，很可能是那份快取在 WebView 儲存被清/換過之後壞掉。離線排隊/重送現在由
       //   上傳待辦（cloud-outbox.js）＋行程保險箱負責，不需要 SDK 的離線快取。
       if (window.__MT_FS_PERSIST) { try { db.enablePersistence({ synchronizeTabs: false }).catch(() => {}); } catch (_) {} }
@@ -567,7 +567,7 @@
     var data = { cat: (e && e.cat) || 'other', amount: (e && e.amount) || 0,
                  note: (e && e.note) || '', day: (e && e.day) || '',
                  ts: (e && e.ts) || Date.now(), by: user.uid };
-    // v1.1.504：SDK 壞掉/沒回應 → 改走 REST（12/26 23:44 新增支出跳 INTERNAL ASSERTION）
+    // v1.1.505：SDK 壞掉/沒回應 → 改走 REST（12/26 23:44 新增支出跳 INTERNAL ASSERTION）
     await _withRest('expense write',
       () => db.collection('users').doc(driverUid).collection('expenses').doc(id).set(data, { merge: true }),
       token => MaptripRest.patchDoc({ projectId: (window.FIREBASE_CONFIG || {}).projectId, token: token, path: 'users/' + driverUid + '/expenses/' + id, data: data, merge: true }));
@@ -1033,7 +1033,7 @@
 
       let firstSnap = true;
       unsub = daysCol().onSnapshot(snap => {
-        // v1.1.504：沒有離線快取後，離線開機可能先收到一個「空的快取快照」——不能當成雲端是空的（會把整個本機排進待辦），等伺服器的
+        // v1.1.505：沒有離線快取後，離線開機可能先收到一個「空的快取快照」——不能當成雲端是空的（會把整個本機排進待辦），等伺服器的
         if (firstSnap && snap.metadata && snap.metadata.fromCache && snap.empty) return;
         // 只處理「有變動的日子」（首個快照全部視為變動）：合併成本與變動量成正比。
         // 之前每個快照都全量解析＋全量合併＋逐日 stringify 整個資料集，

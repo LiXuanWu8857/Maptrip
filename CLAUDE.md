@@ -1,13 +1,13 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.504**（2026-12-26）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.505**（2026-12-26）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
 
 - **Capacitor 6 hybrid App**：iOS 原生殼（WKWebView）遠端載入 GitHub Pages 網頁
   `https://lixuanwu8857.github.io/Maptrip/`。改網頁 code 不用重新打包 App。
-  - **v1.1.504 不再開 Firestore 離線快取＋支出寫入/刪除也走 REST（12/26 23:44 新增支出又跳 INTERNAL ASSERTION）**：
+  - **v1.1.505 不再開 Firestore 離線快取＋支出寫入/刪除也走 REST（12/26 23:44 新增支出又跳 INTERNAL ASSERTION）**：
     拿掉了 v1.1.503 的重開連線後 SDK 還是壞第二次 → 懷疑 SDK 自己的 IndexedDB 離線快取（WebView 儲存被清/換過後）壞掉。
     `sync.js init` 不再 `enablePersistence`（`window.__MT_FS_PERSIST` 才開）；離線重送改由 outbox＋保險箱負責；首個 days 快照若是空的快取快照就略過（等伺服器）。
     `writeExpense/deleteExpense` 走 `_withRest`（SDK 15–20 秒/內部錯誤 → `MaptripRest.patchDoc`（updateMask＝merge）/`deleteDoc`）。測試 sync-e2e ⑫⑬。
