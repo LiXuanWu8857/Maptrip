@@ -12,6 +12,9 @@
     ＋登入權杖：GET→聯集→PATCH（帶 updateTime/exists=false 前提，被搶先改就重讀，等同交易），規則照樣把關。`sync.js uploadDay`：
     SDK 失敗（內部錯誤/unavailable/20 秒沒回應）→ 同一次改走 REST；看到 INTERNAL ASSERTION 後本次開 App 都走 REST，面板顯示「雲端連線元件故障」。
     **移除 outbox 卡住時的 disableNetwork/enableNetwork**（疑似觸發該 assertion），改成切 REST＋換權杖。outbox 逾時 45→90 秒。
+    **支出（12/26 22:47 App 支出全空，雲端其實都在）**：支出以雲端為主、localStorage 快取，只在打開收支報表時才綁監聽；WebView 被清空＋SDK 壞掉＝看不到。
+    保險箱加 `expenses.json`（noteExpenses/markExpenseDeleted，只增不減），開機快取空就補回並排進待上傳；finance `bindExpenseSync` SDK 壞掉或監聽 8 秒沒資料
+    → `MaptripSync.readExpensesRest`（REST 列集合）。測試 vault ⑩、sync-e2e ⑪。
     測試 sync-e2e ⑦–⑩（舊版 ⑦ 失敗）。
   - **v1.1.502 上傳待辦無限重傳修正（v1.1.501 上線當晚）**：面板「還有 0 趟沒上傳」列 28 個舊日期且一直重試。根因＝
     `mergeCloudIntoLocal` 用 `JSON.stringify` 比本機與雲端：Firestore 讀回的欄位順序不同、單日太大的日子雲端存的是壓縮版

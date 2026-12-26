@@ -15,9 +15,14 @@ function fakeFetch(cloud) {
   const res = (status, obj) => ({ status, ok: status >= 200 && status < 300, json: async () => obj, text: async () => JSON.stringify(obj || {}) });
   return async (url, opt) => {
     if (cloud.offline) throw new TypeError('Load failed');
-    const m = /documents\/(users\/[^/]+\/days\/[^?]+)(\?(.*))?$/.exec(url); if (!m) return res(400, {});
+    const m = /documents\/(users\/[^/]+\/days\/[^?]+|users\/[^/]+\/expenses)(\?(.*))?$/.exec(url); if (!m) return res(400, {});
     if (!/^Bearer tok/.test((opt.headers || {}).Authorization || '')) return res(401, {});
     const p = decodeURIComponent(m[1]);
+    if (opt.method === 'GET' && /\/expenses$/.test(p.split('?')[0])) {
+      const col = p.split('?')[0];
+      const docs = Object.keys(cloud.docs).filter(k => k.startsWith(col + '/')).map(k => { const d = cloud.docs[k]; const f = {}; Object.keys(d).forEach(x => f[x] = rEnc(d[x])); return { name: 'projects/x/databases/(default)/documents/' + k, fields: f }; });
+      return res(200, { documents: docs });
+    }
     if (opt.method === 'GET') {
       const d = cloud.docs[p]; if (!d) return res(404, {});
       const f = {}; Object.keys(d).forEach(k => f[k] = rEnc(d[k]));
@@ -262,6 +267,17 @@ const UID = 'driverA';
     await H.sleep(2500);
     const c = cloudTrips(c9, UID, '2026-12-26');
     ok(c.length === 4 && c.some(t => t.fare === 555) && c.some(t => t.fare === 666), '雲端 4 趟：原有的、別台剛補的、本機 2 趟都在');
+  }
+
+  console.log('\n⑪ SDK 壞掉時用 REST 讀支出清單');
+  {
+    const p11 = H.makePhone(), c11 = makeCloud();
+    c11.docs['users/' + UID + '/expenses/' + UID + '_1'] = { cat: 'fuel', amount: 800, note: '', day: '2026-12-20', ts: 1766000000000, by: UID };
+    c11.docs['users/' + UID + '/expenses/' + UID + '_2'] = { cat: 'wash', amount: 150.5, note: '洗車', day: '2026-12-21', ts: 1766000000001, by: UID };
+    const { w, auth } = await openApp(p11, c11);
+    auth._login(UID); await H.sleep(80);
+    const list = await w.MaptripSync.readExpensesRest(UID);
+    ok(list.length === 2 && list.some(e => e.id === UID + '_2' && e.amount === 150.5 && e.note === '洗車'), 'REST 讀回 2 筆支出、欄位正確');
   }
 
   console.log('\n⑩ REST 編解碼');

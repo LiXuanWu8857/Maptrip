@@ -236,6 +236,65 @@
     _chain = _chain.then(function () { return _writeJson(fs, _p(key, 'active.json'), o); }).catch(function () {});
   }
 
+  // ---------- 支出（v1.1.503，12/26 22:47 支出全部不見）----------
+  // 支出以雲端為主、localStorage 只是快取；WebView 被清空＋雲端連線壞掉時就整個看不到。
+  // 保險箱另存一份 expenses.json：只增不減（刪除只記 deleted）；開機時本機快取是空的就補回，
+  // 並放進「待上傳」讓雲端沒有的自動補送（雲端已有的會被 finance 的合併邏輯直接略過）。
+  var _expPend = null, _expDel = {}, _expT = null;
+  function _mergeExp(oldItems, list, deleted) {
+    var out = Object.assign({}, oldItems || {});
+    (list || []).forEach(function (e) { if (e && e.id != null && !(deleted || {})[String(e.id)]) out[String(e.id)] = Object.assign({}, out[String(e.id)] || {}, e); });
+    Object.keys(deleted || {}).forEach(function (id) { delete out[id]; });
+    return out;
+  }
+  function noteExpenses(list) {
+    if (_state === 'off' || !_fs() || !Array.isArray(list) || !list.length) return;
+    _expPend = (_expPend || []).concat(list);
+    _scheduleExp();
+  }
+  function markExpenseDeleted(id) { if (!_fs() || id == null) return; _expDel[String(id)] = Date.now(); _scheduleExp(); }
+  function _scheduleExp() {
+    if (_expT) clearTimeout(_expT);
+    _expT = setTimeout(function () { _expT = null; _flushExp(); }, 500);
+  }
+  function _flushExp() {
+    var fs = _fs(), key = _curKey(), add = _expPend || [], del = _expDel;
+    _expPend = null; _expDel = {};
+    _chain = _chain.then(async function () {
+      try {
+        var path = _p(key, 'expenses.json');
+        var o = (await _readJsonSafe(fs, path)) || { items: {}, deleted: {} };
+        o.deleted = Object.assign({}, o.deleted || {}, del);
+        o.items = _mergeExp(o.items, add, o.deleted);
+        o.updatedAt = Date.now();
+        await _writeJson(fs, path, o);
+      } catch (e) {
+        _expPend = add.concat(_expPend || []); Object.assign(_expDel, del);
+        if (!_expT) _expT = setTimeout(function () { _expT = null; _flushExp(); }, RETRY_LOCKED_MS);
+      }
+    });
+    return _chain;
+  }
+  async function _restoreExpenses(fs, key) {
+    try {
+      var cacheKey = 'maptrip_expenses', cur = [];
+      try { cur = JSON.parse(_ls(cacheKey) || '[]') || []; } catch (_) {}
+      var o = await _readJsonSafe(fs, _p(key, 'expenses.json'));
+      if (!o || !o.items) return 0;
+      var have = {}; cur.forEach(function (e) { if (e && e.id != null) have[String(e.id)] = 1; });
+      var add = Object.keys(o.items).filter(function (id) { return !have[id] && !(o.deleted || {})[id]; }).map(function (id) { return o.items[id]; });
+      if (!add.length) return 0;
+      _ls(cacheKey, JSON.stringify(cur.concat(add)));
+      // 放進待上傳：雲端沒有的會補送、雲端已有的會被略過（finance _mergePending）
+      var uid = _curUid(), pk = 'maptrip_exp_pending_' + (uid || 'local');
+      var pend = []; try { pend = JSON.parse(_ls(pk) || '[]') || []; } catch (_) {}
+      var pids = {}; pend.forEach(function (e) { if (e && e.id != null) pids[String(e.id)] = 1; });
+      _ls(pk, JSON.stringify(pend.concat(add.filter(function (e) { return !pids[String(e.id)]; }))));
+      log('vault expenses restored n=' + add.length);
+      return add.length;
+    } catch (_) { return 0; }
+  }
+
   // 帳號：登入/換帳號後呼叫（sync.js onAuth）。adoptLocal＝之前沒有任何擁有者（全新/被清空）→ 把 local 資料夾併進來
   function onOwner(uid, opts) {
     var fs = _fs(); if (!fs || !uid) return Promise.resolve();
@@ -315,6 +374,7 @@
       }
       _restoreActive(fs, key, local, dead);
       await _restoreActiveNow;
+      var expRestored = await _restoreExpenses(fs, key);
       // 本機有、保險箱還沒有的 → 補寫（第一次啟用保險箱＝整個歷史寫一次）
       var unv = _unvaulted(idx.days, _localAll());
       if (unv.length) { var all = _localAll(), sub = {}; unv.forEach(function (d) { sub[d] = all[d]; }); noteDays(sub); }
@@ -322,12 +382,13 @@
       _state = 'ready'; _lastErr = '';
       if (_lockedT) { clearTimeout(_lockedT); _lockedT = null; }
       var localTrips = 0; Object.keys(local).forEach(function (d) { localTrips += (local[d] || []).length; });
-      _lastRestore = { at: Date.now(), reason: reason || '', restored: restored, days: Object.keys(changed).length,
+      _lastRestore = { at: Date.now(), reason: reason || '', restored: restored, expenses: expRestored, days: Object.keys(changed).length,
         vaultTrips: _liveCount(idx.days, dead), localTripsBefore: localTrips };
       log('vault ' + (reason || '') + ' ok restored=' + restored + ' days=' + Object.keys(changed).length +
         ' vault=' + _lastRestore.vaultTrips + ' localBefore=' + localTrips);
       _resolveReady();
       if (restored) _afterRestore(restored);
+      else if (expRestored) { try { if (global.__mtBooted && global.toast) toast('已從 App 內的保險箱補回 ' + expRestored + ' 筆支出'); } catch (_) {} }
       return { restored: restored, days: Object.keys(changed), state: 'ready' };
     } catch (e) {
       _state = 'locked';
@@ -439,12 +500,14 @@
     else if (i.state === 'locked') s = '<span style="color:#d93025">🔒 行程保險箱暫時讀不到檔案，自動重試中</span>';
     else s = '🔒 行程保險箱：準備中…';
     if (i.lastRestore && i.lastRestore.restored) s += '<br>上次自動補回 ' + i.lastRestore.restored + ' 趟';
+    if (i.lastRestore && i.lastRestore.expenses) s += '<br>上次自動補回 ' + i.lastRestore.expenses + ' 筆支出';
     return '<br><span class="sync-hint">' + s + (i.lastErr && i.state === 'ready' ? ' <span style="color:#e8710a">（' + esc(i.lastErr.slice(0, 40)) + '）</span>' : '') + '</span>';
   }
 
   global.MaptripVault = {
     noteDays: noteDays, flush: flush, markDeleted: markDeleted, undelete: undelete,
     saveActive: saveActive, clearActive: clearActive, onOwner: onOwner,
+    noteExpenses: noteExpenses, markExpenseDeleted: markExpenseDeleted, _mergeExp: _mergeExp,
     restore: restore, restoreAtBoot: restoreAtBoot, ready: ready, whenReady: whenReady,
     liveTrips: liveTrips, info: info, panelHtml: panelHtml, log: log,
     _mergeDay: _mergeDay, _missing: _missing, _unvaulted: _unvaulted, _ownerKey: _ownerKey, _liveCount: _liveCount,

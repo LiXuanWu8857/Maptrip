@@ -52,7 +52,11 @@
   var _unsubExp = null;
   var _expBound = false;
   function loadExp() { try { return JSON.parse(localStorage.getItem(EXPENSE_KEY) || '[]'); } catch (_) { return []; } }
-  function saveExp(list) { try { localStorage.setItem(EXPENSE_KEY, JSON.stringify(list)); } catch (_) {} }
+  function saveExp(list) {
+    try { localStorage.setItem(EXPENSE_KEY, JSON.stringify(list)); } catch (_) {}
+    // v1.1.503：支出也另存進行程保險箱（只增不減；WebView 被清空時開機自動補回）
+    try { if (!TEST && window.MaptripVault && MaptripVault.noteExpenses) MaptripVault.noteExpenses(list); } catch (_) {}
+  }
   function S() { return window.MaptripSync; }
   function myUid() { try { return S() && S().myUid && S().myUid(); } catch (_) { return null; } }
 
@@ -75,9 +79,22 @@
       }
     } catch (_) {}   // 遷移失敗不擋（下次啟用再試，writeExpense 用 merge 冪等）
     _adoptLocal(uid);
+    // v1.1.503：雲端連線元件壞掉（INTERNAL ASSERTION）時，即時監聽不會有資料 → 改用 REST 讀一次支出清單。
+    //   已知壞掉就馬上讀；不知道的話，監聽 8 秒都沒送來任何東西也讀一次。
+    var gotCloud = false;
+    function restRead(why) {
+      if (gotCloud || !s.readExpensesRest) return;
+      s.readExpensesRest(uid).then(function (list) { if (!gotCloud) { _blog('rest read ok ' + why + ' n=' + list.length); _onCloudExp(uid, list, null); } })
+        .catch(function (e) { _blog('rest read fail ' + _errOf(e)); });
+    }
+    try { var st = s.status && s.status(); if (st && st.sdkBroken) restRead('broken'); else setTimeout(function () { restRead('quiet'); }, 8000); } catch (_) {}
     // 訂閱：雲端變動 → 雲端∪待上傳 寫回快取 → 若報表開著就重繪。
     try {
-      _unsubExp = s.listenExpenses(uid, function (list, meta) {
+      _unsubExp = s.listenExpenses(uid, function (list, meta) { gotCloud = true; _onCloudExp(uid, list, meta); });
+    } catch (_) {}
+  }
+  // 雲端支出清單到了（即時監聽或 REST）→ 雲端∪待上傳 寫回快取
+  function _onCloudExp(uid, list, meta) {
         // v1.1.478：雲端清單不再直接蓋掉快取——還沒上雲的支出（待上傳備份）併回來並重送，
         // 否則「記了但沒送上去」的支出一打開報表就被雲端清單蓋掉＝自動消失（洗車/加油實例）。
         var merged = _mergePending(list || [], _pendRead(uid), _pdelRead(uid), meta && meta.confirmed);
@@ -86,8 +103,6 @@
         _retryPending(uid, merged.retry, merged.retryDel);
         if (document.getElementById('finance-sheet') &&
             document.getElementById('finance-sheet').classList.contains('show')) render();
-      });
-    } catch (_) {}
   }
 
   // 換帳號時重置：取消訂閱、清支出快取、放開綁定旗標（下次開報表重新綁新帳號）。
@@ -984,6 +999,7 @@
   function delExp(id) {
     if (!confirm('刪除這筆支出？')) return;
     // 用字串比對：新 id 是字串、舊快取可能還是數字，String() 兩邊都吃得到。
+    try { if (!TEST && window.MaptripVault && MaptripVault.markExpenseDeleted) MaptripVault.markExpenseDeleted(id); } catch (_) {}
     saveExp(loadExp().filter(function (e) { return String(e.id) !== String(id); }));   // 樂觀更新快取
     render();
     var uid = myUid();

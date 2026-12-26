@@ -1169,6 +1169,14 @@
       throw e;
     }
   }
+  // v1.1.503：SDK 壞掉時用 REST 讀支出清單（finance.js bindExpenseSync 用）
+  async function readExpensesRest(driverUid) {
+    if (!ready || !user || !window.MaptripRest) throw new Error('尚未登入');
+    const token = await user.getIdToken();
+    const S = _safe();
+    const list = await MaptripRest.listDocs({ projectId: (window.FIREBASE_CONFIG || {}).projectId, token: token, path: 'users/' + encodeURIComponent(driverUid) + '/expenses' });
+    return list.map(e => (S ? S.expense(e) : e));
+  }
   async function _sdkUpload(day) {
     const gen = _authGen;
     const local = (TripStore.getDay ? TripStore.getDay(day) : (getLocal()[day] || []));
@@ -1308,7 +1316,7 @@
     readDriverData: readDriverData, _slimTripForBk: _slimTripForBk, writeCommission: writeCommission, pullCommissions: pullCommissions,
     _fitForCloud: _fitForCloud, _docBytes: _docBytes, _canon: _canon, _sameAsCloud: _sameAsCloud, uploadDay: uploadDay, reconcile: _reconcile, _sdkFatal: _sdkFatal,   // 供測試：單日太大時逐級瘦身保證紀錄上得去
     getAccess: getAccess, setAllowFareEdit: setAllowFareEdit,
-    readExpenses: readExpenses, writeExpense: writeExpense, deleteExpense: deleteExpense, listenExpenses: listenExpenses,
+    readExpenses: readExpenses, readExpensesRest: readExpensesRest, writeExpense: writeExpense, deleteExpense: deleteExpense, listenExpenses: listenExpenses,
     writeManualTrip: writeManualTrip, deleteManualTrip: deleteManualTrip,
     writeBooking: writeBooking, deleteBooking: deleteBooking,
     resetLocal: resetLocal, healFromCloud: healFromCloud, _missingDays: _missingDays, _needHealRead: _needHealRead, overwriteDays: overwriteDays, undeleteId: undeleteId, sendVerifyEmail: sendVerifyEmail,

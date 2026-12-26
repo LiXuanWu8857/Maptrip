@@ -90,5 +90,20 @@
     throw Object.assign(new Error('conflict'), { code: 'rest-conflict' });
   }
 
-  global.MaptripRest = { uploadDay: uploadDay, enc: enc, dec: dec };
+  // 列出一個集合的文件（支出用）：回 [{ id, ...fields }]
+  async function listDocs(opts) {
+    var url = BASE + encodeURIComponent(opts.projectId) + '/databases/(default)/documents/' + opts.path + '?pageSize=300';
+    var hdr = { Authorization: 'Bearer ' + opts.token };
+    var out = [], token = '';
+    for (var page = 0; page < 20; page++) {
+      var r = await _req(url + (token ? '&pageToken=' + encodeURIComponent(token) : ''), { method: 'GET', headers: hdr, cache: 'no-store' });
+      if (!r.ok) throw Object.assign(new Error('LIST ' + r.status), { code: 'rest-' + r.status });
+      var j = await r.json();
+      (j.documents || []).forEach(function (d) { var o = dec({ mapValue: { fields: d.fields || {} } }) || {}; o.id = String(d.name || '').split('/').pop(); out.push(o); });
+      token = j.nextPageToken || ''; if (!token) break;
+    }
+    return out;
+  }
+
+  global.MaptripRest = { uploadDay: uploadDay, listDocs: listDocs, enc: enc, dec: dec };
 })(typeof window !== 'undefined' ? window : globalThis);

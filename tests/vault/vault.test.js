@@ -171,6 +171,24 @@ function saveDay(w, day, trips) { w.TripStore.setDays({ [day]: trips }, []); }
     ok(H.count(u) === 7, '_unionDays：舊 latest 有、本機沒有的日子保留');
   }
 
+  console.log('\n⑩ 支出（12/26 22:47 支出全部不見）：保險箱另存、清空後補回快取並排進待上傳');
+  {
+    const p3 = H.makePhone();
+    const { w } = await openApp(p3);
+    w.localStorage.setItem('maptrip_data_uid', UID); await w.MaptripVault.onOwner(UID);
+    const exps = [{ id: UID + '_1', cat: 'fuel', amount: 800, day: '2026-12-20', ts: 1 }, { id: UID + '_2', cat: 'wash', amount: 150, day: '2026-12-21', ts: 2 }, { id: UID + '_3', cat: 'food', amount: 90, day: '2026-12-22', ts: 3 }];
+    w.MaptripVault.noteExpenses(exps); await H.sleep(700); await w.MaptripVault._chain();
+    w.MaptripVault.markExpenseDeleted(UID + '_3'); await H.sleep(700); await w.MaptripVault._chain();
+    w.MaptripVault.noteExpenses([]);   // 換帳號清快取那種空清單：不會讓保險箱變少
+    await H.sleep(700); await w.MaptripVault._chain();
+    const { w: w2 } = await openApp(p3, { wipe: true });
+    const cache = JSON.parse(w2.localStorage.getItem('maptrip_expenses') || '[]');
+    ok(cache.length === 2 && cache.some(e => e.amount === 800) && !cache.some(e => e.amount === 90), '清空後開 App：支出快取補回 2 筆（刪掉的那筆不回來）');
+    const pend = JSON.parse(w2.localStorage.getItem('maptrip_exp_pending_' + UID) || '[]');
+    ok(pend.length === 2, '補回的支出排進待上傳（雲端沒有的會補送，已有的會被略過）');
+    ok(w2.MaptripVault.info().lastRestore.expenses === 2, '面板顯示「上次自動補回 2 筆支出」');
+  }
+
   console.log('\n⑨ 網頁版（不是 App）：保險箱安靜停用、照常開機');
   {
     const { w, r } = await openApp(H.makePhone(), { native: false });
