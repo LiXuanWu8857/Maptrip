@@ -7,7 +7,9 @@ const REPO = path.resolve(process.argv[2] || '.');
 const { ok, done } = H.runner('同步端到端測試');
 
 // ---------- 假 Firestore（記憶體；整支手機共用＝雲端） ----------
-function makeCloud() { return { docs: {}, offline: false, hang: false, listeners: [], denied: false, tokenExpired: false }; }
+function makeCloud() { return { docs: {}, offline: false, hang: false, listeners: [], denied: false, tokenExpired: false, sortKeys: false, writes: 0 }; }
+// 真的 Firestore 讀回來的物件欄位是照字母排序的（跟本機寫進去的順序不同）
+function sortDeep(v) { if (Array.isArray(v)) return v.map(sortDeep); if (v && typeof v === 'object') { const o = {}; Object.keys(v).sort().forEach(k => { o[k] = sortDeep(v[k]); }); return o; } return v; }
 function fakeFirebase(cloud) {
   let authCb = null;
   const auth = {
@@ -20,7 +22,7 @@ function fakeFirebase(cloud) {
       auth.currentUser = u; authCb && authCb(u);
     },
   };
-  const snapOfDoc = (p) => { const d = cloud.docs[p]; return { exists: !!d, id: p.split('/').pop(), data: () => (d ? JSON.parse(JSON.stringify(d)) : undefined), metadata: { hasPendingWrites: false } }; };
+  const snapOfDoc = (p) => { const d = cloud.docs[p]; return { exists: !!d, id: p.split('/').pop(), data: () => (d ? (cloud.sortKeys ? sortDeep(JSON.parse(JSON.stringify(d))) : JSON.parse(JSON.stringify(d))) : undefined), metadata: { hasPendingWrites: false } }; };
   const collSnap = (p) => {
     const docs = Object.keys(cloud.docs).filter(k => k.startsWith(p + '/') && !k.slice(p.length + 1).includes('/')).map(snapOfDoc);
     return { docs, size: docs.length, forEach: f => docs.forEach(f), empty: !docs.length, metadata: { fromCache: false },
@@ -56,7 +58,7 @@ function fakeFirebase(cloud) {
       const writes = [];
       const tx = { get: r => Promise.resolve(snapOfDoc(r.path)), set: (r, d) => { writes.push([r.path, d]); } };
       const out = await fn(tx);
-      writes.forEach(([p, d]) => { cloud.docs[p] = JSON.parse(JSON.stringify(d)); fire(p); });
+      writes.forEach(([p, d]) => { cloud.writes++; cloud.docs[p] = JSON.parse(JSON.stringify(d)); fire(p); });
       return out;
     },
   };
@@ -163,6 +165,28 @@ const UID = 'driverA';
     c3.denied = false; c3.tokenExpired = false;
     auth._login(UID); await H.sleep(2500);
     ok(cloudTrips(c3, UID, '2026-12-26').length === 2 && !/登入已失效/.test(w.MaptripOutbox.panelHtml()), '重新登入後自動補傳、提示消失');
+  }
+
+  console.log('\n⑥ 12/26 晚上 v1.1.501 回報：「還有 0 趟沒上傳」列一堆舊日期、一直重試（雲端欄位順序不同＋太大被壓縮的日子）');
+  {
+    const p6 = H.makePhone(), c6 = makeCloud();
+    c6.sortKeys = true;
+    // 雲端已有 6/14、6/22 兩天（跟本機同樣的趟）；6/22 是單日超過 900KB、雲端存的是壓縮後版本
+    const d1 = H.dayOf('2026-06-14', 5);
+    const big = H.dayOf('2026-06-22', 4).map(t => Object.assign({}, t, { roadCoords: Array.from({ length: 9000 }, (_, i) => ({ lat: 25 + i / 1e5, lng: 121 + i / 1e5 })) }));
+    const { w, auth } = await openApp(p6, c6);
+    w.localStorage.setItem('maptrip_data_uid', UID);
+    w.TripStore.setDays({ '2026-06-14': d1, '2026-06-22': big }, []);
+    const fit = w.MaptripSync._fitForCloud(JSON.parse(JSON.stringify(big.map(w.slimTripForStorage || (t => t)))));
+    c6.docs['users/' + UID + '/days/2026-06-14'] = { trips: JSON.parse(JSON.stringify(d1)) };
+    c6.docs['users/' + UID + '/days/2026-06-22'] = { trips: fit.trips };
+    auth._login(UID);
+    await H.sleep(6000);
+    const w1 = c6.writes;
+    await H.sleep(4000);
+    ok(c6.writes - w1 === 0, '開 App 10 秒後不再重複寫雲端（最後 4 秒寫了 ' + (c6.writes - w1) + ' 次，總共 ' + c6.writes + ' 次）');
+    ok(!w.MaptripOutbox.info().days.length, '待辦沒有卡著 0 趟的舊日期（' + w.MaptripOutbox.info().days.join(',') + '）');
+    ok(cloudTrips(c6, UID, '2026-06-14').length === 5 && cloudTrips(c6, UID, '2026-06-22').length === 4, '雲端兩天的趟數都沒變（5、4）');
   }
 
   done();

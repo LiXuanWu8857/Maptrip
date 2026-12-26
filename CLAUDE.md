@@ -1,12 +1,17 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.501**（2026-12-26）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.502**（2026-12-26）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
 
 - **Capacitor 6 hybrid App**：iOS 原生殼（WKWebView）遠端載入 GitHub Pages 網頁
   `https://lixuanwu8857.github.io/Maptrip/`。改網頁 code 不用重新打包 App。
+  - **v1.1.502 上傳待辦無限重傳修正（v1.1.501 上線當晚）**：面板「還有 0 趟沒上傳」列 28 個舊日期且一直重試。根因＝
+    `mergeCloudIntoLocal` 用 `JSON.stringify` 比本機與雲端：Firestore 讀回的欄位順序不同、單日太大的日子雲端存的是壓縮版
+    → 永遠「不一樣」→ 回推 → 寫入觸發快照 → 又回推（v1.1.501 前的 syncDay 也有同樣的重複寫入，只是看不到）。
+    修法 `sync.js _canon`（鍵排序後比）＋`_sameAsCloud`（拿 `_fitForCloud` 後的版本比）、`uploadDay` 內容一樣就不寫；
+    `cloud-outbox.js` 剛上傳成功 30 秒內的 merge 重排且雲端都有＝忽略；0 趟時面板不再列紅字。測試 sync-e2e ⑥（舊版 2 項失敗）。
   - **v1.1.501 行程不再遺失（12/26 第三次掉行程：重開機後 WebView 儲存整個空了＋當天沒上雲）**：
     ① `js/trip-vault.js`（MaptripVault）行程保險箱＝每次 TripStore 落盤也寫 `Documents/Maptrip備份/vault/u_<uid>/days/<日>.json`
     （只增不減、刪除只記 deleted.json、.tmp 改名），開機（startApp，boot 前最多等 4 秒）本機缺的趟自動補回；owner.json 補回 data_uid；

@@ -45,10 +45,13 @@
 
   function init(cfg) { _cfg = cfg || {}; render(); if (Object.keys(_q).length) schedule(3000); }
 
+  var _okAt = {};                 // day -> 上次確認上傳成功的時間
   function enqueue(days, reason) {
     var t = _now(), added = false;
     (days || []).forEach(function (d) {
       if (!d) return;
+      // v1.1.502 保險：剛上傳成功 30 秒內、因為雲端快照回來又被排進來（merge），而本機每一趟雲端都已確認有 → 不再排（防無限重傳）
+      if (reason === 'merge' && _okAt[d] && t - _okAt[d] < 30000 && _allInCloud(d)) return;
       if (!_q[d]) { _q[d] = { since: t, dirty: t, tries: 0, err: '', next: 0 }; added = true; }
       else { _q[d].next = 0; _q[d].dirty = t; }
     });
@@ -70,6 +73,11 @@
     render();
   }
 
+  function _allInCloud(day) {
+    var have = _cloudIds[day]; if (!have || !_cfg || !_cfg.localDay) return false;
+    var dead = _dead();
+    return !(_cfg.localDay(day) || []).some(function (t) { return t && t.id != null && !have[String(t.id)] && !dead[String(t.id)]; });
+  }
   function _dead() {
     var d = {};
     try { (JSON.parse(localStorage.getItem('maptrip_deleted') || '[]') || []).forEach(function (x) { if (x && x.id != null) d[String(x.id)] = 1; }); } catch (_) {}
@@ -107,6 +115,7 @@
           var ids = await _withTimeout(_cfg.upload(d), _cfg.timeoutMs || global.__MT_OUTBOX_TIMEOUT || TIMEOUT_MS);
           _stuck = 0; _lastOk = _now();
           if (Array.isArray(ids)) _cloudIds[d] = ids.reduce(function (m, x) { m[String(x)] = 1; return m; }, {});
+          _okAt[d] = _now();
           // 上傳期間又存了一次（since 比這次開始晚）→ 留著再傳一次
           if (_q[d] && (_q[d].dirty || 0) >= t) { _q[d].tries = 0; _q[d].next = 0; minNext = Math.min(minNext, 500); }
           else delete _q[d];
@@ -174,6 +183,7 @@
   function panelHtml() {
     var i = info();
     if (!i.days.length) return '<br><span class="sync-hint">☁️ 所有行程都已確認上傳到雲端</span>';
+    if (!i.trips) return '<br><span class="sync-hint">☁️ 所有行程都在雲端，正在同步 ' + i.days.length + ' 天的路線細節</span>';
     var s = '<span style="color:#d93025">☁️ 還有 ' + i.trips + ' 趟沒上傳（' + i.days.join('、') + '）</span>';
     var authBad = _cfg && _cfg.authErr && _cfg.authErr();
     s += !i.signedIn ? '，登入後自動上傳' : authBad ? '。<b>登入已失效（' + String(authBad).replace(/[&<>"']/g, '') + '），請登出再登入一次</b>' : '，會一直自動重試';

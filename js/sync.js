@@ -39,6 +39,19 @@
     return { trips: _stripKey(t2, 'coords'), level: 3 };
   }
 
+  // v1.1.502：比對內容用（物件鍵排序後再序列化）。Firestore 讀回來的欄位順序跟本機不同，
+  // 直接 JSON.stringify 比會永遠「不一樣」→ 每次快照都回推、回推又觸發快照（無限重傳）。
+  function _canon(v) {
+    if (Array.isArray(v)) return '[' + v.map(_canon).join(',') + ']';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + _canon(v[k])).join(',') + '}';
+    return JSON.stringify(v === undefined ? null : v);
+  }
+  // 這天「要寫上雲的版本」（瘦身後）跟雲端現有的一樣 → 不用寫。
+  //   單日太大被壓縮過的日子，雲端本來就比本機少路線，要拿壓縮後的版本比，否則永遠不一樣。
+  function _sameAsCloud(merged, cloudTrips) {
+    try { return _canon(_fitForCloud(JSON.parse(JSON.stringify(merged))).trips) === _canon(cloudTrips || []); } catch (_) { return false; }
+  }
+
   function log(...a) { try { if (window.dbg) window.dbg('[sync] ' + a.join(' ')); } catch (_) {} }
   function toastMsg(m) { try { if (window.toast) window.toast(m); } catch (_) {} }
 
@@ -1088,8 +1101,8 @@
       // 雲端與瘦身後的合併結果不同（缺趟或仍是胖資料）→ 回推，雲端也跟著瘦身。
       // 但「本機獨有日子」只在延續同帳號（_pushLocalOK）時才回推——否則會把上一個帳號
       // 殘留在本機的行程灌進現在這個帳號的雲端（跨帳號污染）。
-      if (!noPush && _pushLocalOK && JSON.stringify(merged) !== JSON.stringify(cloud[day] || [])) toPush.push(day);
-      if (JSON.stringify(merged) !== JSON.stringify(local[day] || [])) {
+      if (!noPush && _pushLocalOK && merged.length && !_sameAsCloud(merged, cloud[day])) toPush.push(day);
+      if (_canon(merged) !== _canon(local[day] || [])) {
         if (merged.length) local[day] = merged; else delete local[day];
         changed = true;
       }
@@ -1121,7 +1134,8 @@
         if (!clean.length) return [];
         const fit = _fitForCloud(clean);     // 太大就瘦身，保證紀錄一定上得去
         level = fit.level;
-        tx.set(ref, { trips: fit.trips, updatedAt: Date.now() });
+        // v1.1.502：跟雲端一模一樣就不寫（省流量、也不會觸發快照→再回推的無限循環）
+        if (_canon(fit.trips) !== _canon(cloud)) tx.set(ref, { trips: fit.trips, updatedAt: Date.now() });
         return fit.trips.map(t => t.id);
       }));
       if (level && !trimmedDays.has(day)) {
@@ -1241,7 +1255,7 @@
     listBookkeepers: listBookkeepers, removeBookkeeper: removeBookkeeper,
     listLinkedDrivers: listLinkedDrivers, unlinkDriver: unlinkDriver,
     readDriverData: readDriverData, _slimTripForBk: _slimTripForBk, writeCommission: writeCommission, pullCommissions: pullCommissions,
-    _fitForCloud: _fitForCloud, _docBytes: _docBytes, uploadDay: uploadDay, reconcile: _reconcile,   // 供測試：單日太大時逐級瘦身保證紀錄上得去
+    _fitForCloud: _fitForCloud, _docBytes: _docBytes, _canon: _canon, _sameAsCloud: _sameAsCloud, uploadDay: uploadDay, reconcile: _reconcile,   // 供測試：單日太大時逐級瘦身保證紀錄上得去
     getAccess: getAccess, setAllowFareEdit: setAllowFareEdit,
     readExpenses: readExpenses, writeExpense: writeExpense, deleteExpense: deleteExpense, listenExpenses: listenExpenses,
     writeManualTrip: writeManualTrip, deleteManualTrip: deleteManualTrip,
