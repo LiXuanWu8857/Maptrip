@@ -15,9 +15,18 @@ function fakeFetch(cloud) {
   const res = (status, obj) => ({ status, ok: status >= 200 && status < 300, json: async () => obj, text: async () => JSON.stringify(obj || {}) });
   return async (url, opt) => {
     if (cloud.offline) throw new TypeError('Load failed');
-    const m = /documents\/(users\/[^/]+\/days\/[^?]+|users\/[^/]+\/expenses)(\?(.*))?$/.exec(url); if (!m) return res(400, {});
+    const m = /documents\/(users\/[^/]+\/days\/[^?]+|users\/[^/]+\/expenses(?:\/[^?]+)?)(\?(.*))?$/.exec(url); if (!m) return res(400, {});
     if (!/^Bearer tok/.test((opt.headers || {}).Authorization || '')) return res(401, {});
     const p = decodeURIComponent(m[1]);
+    if (/\/expenses\/[^/]+$/.test(p)) {
+      if (opt.method === 'DELETE') { delete cloud.docs[p]; cloud.restWrites++; return res(200, {}); }
+      if (opt.method === 'PATCH') {
+        const q = decodeURIComponent(m[3] || ''), mask = (q.match(/updateMask\.fieldPaths=([^&]+)/g) || []).map(x => x.split('=')[1]);
+        const body = JSON.parse(opt.body), o = {}; Object.keys(body.fields).forEach(k => o[k] = rDec(body.fields[k]));
+        cloud.docs[p] = mask.length ? Object.assign({}, cloud.docs[p] || {}, o) : o; cloud.restWrites++; cloud.lastMask = mask;
+        return res(200, {});
+      }
+    }
     if (opt.method === 'GET' && /\/expenses$/.test(p.split('?')[0])) {
       const col = p.split('?')[0];
       const docs = Object.keys(cloud.docs).filter(k => k.startsWith(col + '/')).map(k => { const d = cloud.docs[k]; const f = {}; Object.keys(d).forEach(x => f[x] = rEnc(d[x])); return { name: 'projects/x/databases/(default)/documents/' + k, fields: f }; });
@@ -75,7 +84,8 @@ function fakeFirebase(cloud) {
         const cb = typeof a === 'function' ? a : b;
         if (isDoc) { setTimeout(() => cb(snapOfDoc(p)), 0); return () => {}; }
         const l = { path: p, cb }; cloud.listeners.push(l);
-        setTimeout(() => cb(collSnap(p)), 0);
+        if (cloud.cacheFirst) setTimeout(() => cb({ docs: [], size: 0, empty: true, forEach() {}, docChanges: () => [], metadata: { fromCache: true } }), 0);
+        setTimeout(() => cb(collSnap(p)), cloud.cacheFirst ? 300 : 0);
         return () => { cloud.listeners = cloud.listeners.filter(x => x !== l); };
       },
     };
@@ -278,6 +288,41 @@ const UID = 'driverA';
     auth._login(UID); await H.sleep(80);
     const list = await w.MaptripSync.readExpensesRest(UID);
     ok(list.length === 2 && list.some(e => e.id === UID + '_2' && e.amount === 150.5 && e.note === '洗車'), 'REST 讀回 2 筆支出、欄位正確');
+  }
+
+  console.log('\n⑫ 12/26 23:44：新增支出時 SDK「INTERNAL ASSERTION」→ 支出改走 REST 寫入／刪除');
+  {
+    const p12 = H.makePhone(), c12 = makeCloud();
+    c12.docs['users/' + UID + '/expenses/' + UID + '_old'] = { cat: 'fuel', amount: 812, note: '', day: '2026-12-20', ts: 1, by: UID, extra: 'keep' };
+    const { w, auth } = await openApp(p12, c12);
+    auth._login(UID); await H.sleep(80);
+    c12.sdkAssert = true;
+    // SDK 的 set 也會丟 INTERNAL ASSERTION
+    const origCollection = w.firebase.firestore().collection;
+    w.firebase.firestore().collection = n => { const r = origCollection(n); const wrap = ref => new Proxy(ref, { get(t, k) { if (k === 'set' || k === 'delete') return () => Promise.reject(new Error('FIRESTORE (10.12.2) INTERNAL ASSERTION FAILED: Unexpected state')); const v = t[k]; return typeof v === 'function' ? (...a) => { const o = v.apply(t, a); return (o && o.path) ? wrap(o) : o; } : v; } }); return wrap(r); };
+    await w.MaptripSync.writeExpense(UID, { id: UID + '_new', cat: 'fuel', amount: 812, day: '2026-12-26', ts: 2 });
+    ok(c12.docs['users/' + UID + '/expenses/' + UID + '_new'] && c12.docs['users/' + UID + '/expenses/' + UID + '_new'].amount === 812, '12/26 加油 812 經 REST 寫進雲端');
+    ok((c12.lastMask || []).includes('amount') && (c12.lastMask || []).includes('by'), '用 updateMask 只更新給的欄位（等同 merge）');
+    await w.MaptripSync.writeExpense(UID, { id: UID + '_old', cat: 'fuel', amount: 900, day: '2026-12-20', ts: 1 });
+    ok(c12.docs['users/' + UID + '/expenses/' + UID + '_old'].amount === 900 && c12.docs['users/' + UID + '/expenses/' + UID + '_old'].extra === 'keep', '修改舊支出：沒給的欄位保留');
+    await w.MaptripSync.deleteExpense(UID, UID + '_new');
+    ok(!c12.docs['users/' + UID + '/expenses/' + UID + '_new'], '刪除支出也走 REST');
+    ok(/INTERNAL ASSERTION/.test(w.MaptripSync.status().sdkBroken || ''), '面板會說連線元件故障、已改用備用路線');
+  }
+
+  console.log('\n⑬ 不開離線快取後，離線開機先收到空的快取快照：不會把整個本機排進待辦');
+  {
+    const p13 = H.makePhone(), c13 = makeCloud();
+    c13.cacheFirst = true;
+    const d = H.dayOf('2026-12-20', 5);
+    c13.docs['users/' + UID + '/days/2026-12-20'] = { trips: JSON.parse(JSON.stringify(d)) };
+    const { w, auth } = await openApp(p13, c13);
+    w.localStorage.setItem('maptrip_data_uid', UID);
+    w.TripStore.setDays({ '2026-12-20': d }, []);
+    auth._login(UID); await H.sleep(150);
+    ok(!w.MaptripOutbox.info().days.length, '空的快取快照被略過，待辦沒有被灌滿');
+    await H.sleep(5000);
+    ok(c13.writes === 0 && !w.MaptripOutbox.info().days.length, '伺服器快照到了也一樣，沒有多餘寫入');
   }
 
   console.log('\n⑩ REST 編解碼');
