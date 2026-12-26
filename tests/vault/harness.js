@@ -41,7 +41,10 @@ function newWebView(phone, repo, opts) {
     toast: m => logs.push('toast ' + m),
     __mtLog: m => logs.push(m),
     structuredClone: o => JSON.parse(JSON.stringify(o)),
-    __MT_OUTBOX_TIMEOUT: 300,   // 上傳逾時縮短（正式是 45 秒）
+    __MT_OUTBOX_TIMEOUT: 1500,  // 上傳逾時縮短（正式是 90 秒）
+    __MT_SDK_WAIT: 300,         // SDK 沒回應改走 REST 的等待（正式 20 秒）
+    fetch: opts.fetch,
+    AbortController: global.AbortController,
   };
   ctx.window = ctx; ctx.globalThis = ctx;
   ctx.addEventListener = () => {};

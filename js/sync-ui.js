@@ -137,7 +137,10 @@
       const verifyHtml = (st.email && st.emailVerified === false)
         ? '<br><span class="sync-hint" style="color:#e8710a">⚠ Email 尚未驗證</span> <a href="#" onclick="MaptripSync.sendVerifyEmail();return false">寄驗證信</a>'
         : '';
-      statusEl.innerHTML = '已登入　<b>' + _esc(st.email || '') + '</b>' + verifyHtml + (function () { let n = 0; try { n = window.MaptripOutbox ? MaptripOutbox.pendingTrips() : 0; } catch (_) {} return n ? '<br><span style="color:#d93025">⚠ 有 ' + n + ' 趟還沒上傳到雲端，自動重試中</span>' : '<br><span class="sync-ok">✓ 行程自動同步中</span>'; })()
+      const sdkHtml = st.sdkBroken
+        ? '<br><span class="sync-hint" style="color:#e8710a">⚠ 雲端連線元件故障，已改用備用路線上傳' + (st.viaRest ? '（已傳 ' + st.viaRest + ' 次）' : '') + '。完全關掉 App 再開可恢復。</span>'
+        : '';
+      statusEl.innerHTML = '已登入　<b>' + _esc(st.email || '') + '</b>' + verifyHtml + sdkHtml + (function () { let n = 0; try { n = window.MaptripOutbox ? MaptripOutbox.pendingTrips() : 0; } catch (_) {} return n ? '<br><span style="color:#d93025">⚠ 有 ' + n + ' 趟還沒上傳到雲端，自動重試中</span>' : '<br><span class="sync-ok">✓ 行程自動同步中</span>'; })()
         + '<br><span class="sync-hint">雲端：' + cloudTxt
         + '　本機：' + (TripStore.bytes() / 1048576).toFixed(1) + ' MB（' + TripStore.mode() + '）</span>' + _safetyHtml() + _fileBackupHtml() + _otaHtml();
       // 「允許記帳者修改車資」開關已移到「記帳者」面板的『授權我的記帳者』區（語意相符處），此處不再放。

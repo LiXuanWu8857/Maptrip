@@ -1,12 +1,18 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.502**（2026-12-26）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.503**（2026-12-26）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
 
 - **Capacitor 6 hybrid App**：iOS 原生殼（WKWebView）遠端載入 GitHub Pages 網頁
   `https://lixuanwu8857.github.io/Maptrip/`。改網頁 code 不用重新打包 App。
+  - **v1.1.503 Firestore SDK 壞掉時的備用上傳（12/26 21:29 血淚）**：SDK 出現「INTERNAL ASSERTION FAILED: Unexpected state」後
+    所有讀寫都失敗（不重開不會好），當天 11 趟上不去（都在保險箱）。新模組 `js/firestore-rest.js`（MaptripRest）用 Firestore REST API
+    ＋登入權杖：GET→聯集→PATCH（帶 updateTime/exists=false 前提，被搶先改就重讀，等同交易），規則照樣把關。`sync.js uploadDay`：
+    SDK 失敗（內部錯誤/unavailable/20 秒沒回應）→ 同一次改走 REST；看到 INTERNAL ASSERTION 後本次開 App 都走 REST，面板顯示「雲端連線元件故障」。
+    **移除 outbox 卡住時的 disableNetwork/enableNetwork**（疑似觸發該 assertion），改成切 REST＋換權杖。outbox 逾時 45→90 秒。
+    測試 sync-e2e ⑦–⑩（舊版 ⑦ 失敗）。
   - **v1.1.502 上傳待辦無限重傳修正（v1.1.501 上線當晚）**：面板「還有 0 趟沒上傳」列 28 個舊日期且一直重試。根因＝
     `mergeCloudIntoLocal` 用 `JSON.stringify` 比本機與雲端：Firestore 讀回的欄位順序不同、單日太大的日子雲端存的是壓縮版
     → 永遠「不一樣」→ 回推 → 寫入觸發快照 → 又回推（v1.1.501 前的 syncDay 也有同樣的重複寫入，只是看不到）。

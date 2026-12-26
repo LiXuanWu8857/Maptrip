@@ -7,7 +7,35 @@ const REPO = path.resolve(process.argv[2] || '.');
 const { ok, done } = H.runner('同步端到端測試');
 
 // ---------- 假 Firestore（記憶體；整支手機共用＝雲端） ----------
-function makeCloud() { return { docs: {}, offline: false, hang: false, listeners: [], denied: false, tokenExpired: false, sortKeys: false, writes: 0 }; }
+function makeCloud() { return { docs: {}, offline: false, hang: false, listeners: [], denied: false, tokenExpired: false, sortKeys: false, writes: 0, sdkAssert: false, restWrites: 0, restRace: 0, updated: {} }; }
+// ---------- 假 Firestore REST 伺服器（獨立實作編解碼，交叉驗證 firestore-rest.js） ----------
+function rEnc(v) { if (v === null) return { nullValue: null }; if (typeof v === 'boolean') return { booleanValue: v }; if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }; if (typeof v === 'string') return { stringValue: v }; if (Array.isArray(v)) return { arrayValue: { values: v.map(rEnc) } }; const f = {}; Object.keys(v).forEach(k => f[k] = rEnc(v[k])); return { mapValue: { fields: f } }; }
+function rDec(x) { if ('nullValue' in x) return null; if ('booleanValue' in x) return x.booleanValue; if ('integerValue' in x) { if (!/^-?\d+$/.test(x.integerValue)) throw new Error('bad int'); return Number(x.integerValue); } if ('doubleValue' in x) return x.doubleValue; if ('stringValue' in x) return x.stringValue; if ('arrayValue' in x) return ((x.arrayValue || {}).values || []).map(rDec); if ('mapValue' in x) { const o = {}, f = (x.mapValue || {}).fields || {}; Object.keys(f).forEach(k => o[k] = rDec(f[k])); return o; } throw new Error('bad value'); }
+function fakeFetch(cloud) {
+  const res = (status, obj) => ({ status, ok: status >= 200 && status < 300, json: async () => obj, text: async () => JSON.stringify(obj || {}) });
+  return async (url, opt) => {
+    if (cloud.offline) throw new TypeError('Load failed');
+    const m = /documents\/(users\/[^/]+\/days\/[^?]+)(\?(.*))?$/.exec(url); if (!m) return res(400, {});
+    if (!/^Bearer tok/.test((opt.headers || {}).Authorization || '')) return res(401, {});
+    const p = decodeURIComponent(m[1]);
+    if (opt.method === 'GET') {
+      const d = cloud.docs[p]; if (!d) return res(404, {});
+      const f = {}; Object.keys(d).forEach(k => f[k] = rEnc(d[k]));
+      return res(200, { name: p, fields: f, updateTime: cloud.updated[p] || 't0' });
+    }
+    if (opt.method === 'PATCH') {
+      const q = decodeURIComponent(m[3] || '');
+      if (cloud.restRace > 0) { cloud.restRace--; const cur = cloud.docs[p] || { trips: [] }; cur.trips = cur.trips.concat([cloud.raceTrip]); cloud.docs[p] = cur; cloud.updated[p] = 't' + Date.now() + 'r'; }
+      if (q.startsWith('currentDocument.exists=false') && cloud.docs[p]) return res(400, { error: { status: 'FAILED_PRECONDITION' } });
+      const um = /currentDocument\.updateTime=(.*)$/.exec(q);
+      if (um && (cloud.updated[p] || 't0') !== um[1]) return res(400, { error: { status: 'FAILED_PRECONDITION' } });
+      const body = JSON.parse(opt.body), o = {}; Object.keys(body.fields).forEach(k => o[k] = rDec(body.fields[k]));
+      cloud.docs[p] = o; cloud.updated[p] = 't' + Date.now() + Math.random(); cloud.restWrites++;
+      return res(200, {});
+    }
+    return res(405, {});
+  };
+}
 // 真的 Firestore 讀回來的物件欄位是照字母排序的（跟本機寫進去的順序不同）
 function sortDeep(v) { if (Array.isArray(v)) return v.map(sortDeep); if (v && typeof v === 'object') { const o = {}; Object.keys(v).sort().forEach(k => { o[k] = sortDeep(v[k]); }); return o; } return v; }
 function fakeFirebase(cloud) {
@@ -53,6 +81,7 @@ function fakeFirebase(cloud) {
     disableNetwork: () => Promise.resolve(), enableNetwork: () => Promise.resolve(),
     runTransaction: async (fn) => {
       if (cloud.hang) return new Promise(() => {});
+      if (cloud.sdkAssert) throw new Error('FIRESTORE (10.12.2) INTERNAL ASSERTION FAILED: Unexpected state (ID: ca9) CONTEXT: {"Pc":"Aborted"}');
       if (cloud.offline) throw Object.assign(new Error('offline'), { code: 'unavailable' });
       if (cloud.denied) throw Object.assign(new Error('denied'), { code: 'permission-denied' });
       const writes = [];
@@ -71,7 +100,7 @@ function fakeFirebase(cloud) {
 async function openApp(phone, cloud, opts) {
   opts = opts || {};
   const { fb, auth } = fakeFirebase(cloud);
-  const w = H.newWebView(phone, REPO, { wipe: opts.wipe, files: ['js/store.js', 'js/trip-vault.js', 'js/cloud-outbox.js', 'js/file-backup.js', 'js/sync.js'],
+  const w = H.newWebView(phone, REPO, { wipe: opts.wipe, fetch: fakeFetch(cloud), files: ['js/store.js', 'js/trip-vault.js', 'js/cloud-outbox.js', 'js/file-backup.js', 'js/firestore-rest.js', 'js/sync.js'],
   });
   w.firebase = fb;
   w.FIREBASE_CONFIG = { apiKey: 'AIzaFAKEFAKEFAKE1234', projectId: 'x' };
@@ -187,6 +216,61 @@ const UID = 'driverA';
     ok(c6.writes - w1 === 0, '開 App 10 秒後不再重複寫雲端（最後 4 秒寫了 ' + (c6.writes - w1) + ' 次，總共 ' + c6.writes + ' 次）');
     ok(!w.MaptripOutbox.info().days.length, '待辦沒有卡著 0 趟的舊日期（' + w.MaptripOutbox.info().days.join(',') + '）');
     ok(cloudTrips(c6, UID, '2026-06-14').length === 5 && cloudTrips(c6, UID, '2026-06-22').length === 4, '雲端兩天的趟數都沒變（5、4）');
+  }
+
+  console.log('\n⑦ 12/26 21:29：Firestore SDK「INTERNAL ASSERTION FAILED」之後每個上傳都失敗 → 改走 REST 備用路線');
+  {
+    const p7 = H.makePhone(), c7 = makeCloud();
+    const { w, auth } = await openApp(p7, c7);
+    auth._login(UID); await H.sleep(80);
+    c7.sdkAssert = true;
+    const today = H.dayOf('2026-12-26', 11).map(t => Object.assign({}, t, { totalDist: 3456.78, paymentMethod: 'card', tip: 0.5 }));
+    w.TripStore.setDays({ '2026-12-26': today }, []); w.MaptripSync.syncDays(['2026-12-26']);
+    await H.sleep(2500);
+    const c = cloudTrips(c7, UID, '2026-12-26');
+    ok(c.length === 11 && c7.restWrites >= 1, '11 趟經 REST 上雲（REST 寫入 ' + c7.restWrites + ' 次）');
+    ok(JSON.stringify(c[0].coords) === JSON.stringify(today[0].coords) && c[0].totalDist === 3456.78 && c[0].tip === 0.5 && c[0].id === today[0].id, '欄位原封不動（座標、小數、整數 id）');
+    ok(!w.MaptripOutbox.info().days.length && w.MaptripOutbox.pendingTrips() === 0, '待辦清空、頂列不再顯示未上傳');
+    ok(/INTERNAL ASSERTION/.test(w.MaptripSync.status().sdkBroken || ''), '面板會說「雲端連線元件故障，已改用備用路線」');
+    // 之後再存一趟：直接走 REST
+    const before = c7.restWrites;
+    w.TripStore.setDays({ '2026-12-26': today.concat([H.trip('2026-12-26', 12)]) }, []); w.MaptripSync.syncDays(['2026-12-26']);
+    await H.sleep(2000);
+    ok(cloudTrips(c7, UID, '2026-12-26').length === 12 && c7.restWrites === before + 1, '下一趟也走 REST 上去（12 趟）');
+  }
+
+  console.log('\n⑧ SDK 卡住沒回應：不用等下一輪，0.3 秒（正式 20 秒）後同一次就改走 REST');
+  {
+    const p8 = H.makePhone(), c8 = makeCloud();
+    const { w, auth } = await openApp(p8, c8);
+    auth._login(UID); await H.sleep(80);
+    c8.hang = true;
+    w.TripStore.setDays({ '2026-12-26': H.dayOf('2026-12-26', 3) }, []); w.MaptripSync.syncDays(['2026-12-26']);
+    await H.sleep(2500);
+    ok(cloudTrips(c8, UID, '2026-12-26').length === 3 && !w.MaptripOutbox.info().days.length, '卡住時 3 趟經 REST 上雲、待辦清空');
+  }
+
+  console.log('\n⑨ REST 讀完、寫之前雲端被別台改過：重讀重來，兩邊的趟都留著');
+  {
+    const p9 = H.makePhone(), c9 = makeCloud();
+    c9.docs['users/' + UID + '/days/2026-12-26'] = { trips: [H.trip('2026-12-26', 20, { fare: 555 })] };
+    const { w, auth } = await openApp(p9, c9);
+    w.localStorage.setItem('maptrip_data_uid', UID);
+    auth._login(UID); await H.sleep(150);
+    c9.sdkAssert = true; c9.restRace = 1; c9.raceTrip = H.trip('2026-12-26', 21, { fare: 666 });
+    w.TripStore.setDays({ '2026-12-26': w.TripStore.getDay('2026-12-26').concat(H.dayOf('2026-12-26', 2)) }, []); w.MaptripSync.syncDays(['2026-12-26']);
+    await H.sleep(2500);
+    const c = cloudTrips(c9, UID, '2026-12-26');
+    ok(c.length === 4 && c.some(t => t.fare === 555) && c.some(t => t.fare === 666), '雲端 4 趟：原有的、別台剛補的、本機 2 趟都在');
+  }
+
+  console.log('\n⑩ REST 編解碼');
+  {
+    const w = H.newWebView(H.makePhone(), REPO, { files: ['js/firestore-rest.js'] });
+    const R = w.MaptripRest;
+    const v = { a: 1, b: 2.5, c: 'x', d: [1, { e: null, f: true }], g: [], h: {}, i: -0.00001, big: 1766736000123 };
+    ok(JSON.stringify(R.dec(R.enc(v))) === JSON.stringify(v), '往返一致（整數、小數、空陣列、空物件、巢狀）');
+    ok(R.enc(1766736000123).integerValue === '1766736000123' && 'doubleValue' in R.enc(25.03456), '時間戳記→integerValue、座標→doubleValue（跟 SDK 一樣）');
   }
 
   done();

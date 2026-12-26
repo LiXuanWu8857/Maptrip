@@ -19,7 +19,7 @@
 
   var KEY = 'mt_outbox';
   var BACKOFF = [15000, 30000, 60000, 120000, 300000];
-  var TIMEOUT_MS = 45000, SHOW_AFTER = 60000, RED_AFTER = 30 * 60000;
+  var TIMEOUT_MS = 90000, SHOW_AFTER = 60000, RED_AFTER = 30 * 60000;
 
   var _q = _load();               // { day: { since, tries, err, next } }
   var _cloudIds = {};             // day -> { id:1 }（雲端已確認有的趟）

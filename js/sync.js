@@ -1119,8 +1119,57 @@
   // v1.1.501：上傳一天＝交易「讀雲端→聯集→寫回」，成功（伺服器確認）才 resolve，回傳雲端這天的趟 id。
   //   以前用 get()+set()：get 失敗被吞掉＝拿本機當全部去覆蓋雲端（可能蓋掉別台補的趟）、
   //   失敗只跳一次 toast 就再也不試。現在失敗會丟錯，交給 MaptripOutbox 退避重試＋畫面顯示「未上傳 N 趟」。
+  // v1.1.503：SDK 壞掉（INTERNAL ASSERTION、卡住、以為離線）時改走 REST 備用路線（firestore-rest.js）。
+  //   一旦看到內部錯誤，這次開 App 剩下的上傳都直接走 REST（SDK 不重開不會好）。
+  let _sdkBroken = '', _preferRest = false, _restOk = 0;
+  const SDK_WAIT_MS = (window.__MT_SDK_WAIT || 20000);
+  function _sdkFatal(e) { const m = String((e && (e.message || e.code)) || ''); return /INTERNAL ASSERTION|internal|unknown|deadline-exceeded|unavailable|sdk-timeout/i.test(m) || /^(internal|unknown|deadline-exceeded|unavailable)$/.test((e && e.code) || ''); }
   async function uploadDay(day) {
     if (!ready || !user) { const e = new Error('signed-out'); e.code = 'signed-out'; throw e; }
+    if (!(_sdkBroken || _preferRest) || !window.MaptripRest) {
+      // SDK 20 秒沒回應也當成壞掉，這一次就直接改走 REST（不用等上傳待辦的下一輪）
+      try { return await Promise.race([_sdkUpload(day), new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('sdk-timeout'), { code: 'sdk-timeout' })), SDK_WAIT_MS))]); }
+      catch (e) {
+        if (!window.MaptripRest || !_sdkFatal(e)) throw e;
+        if (/INTERNAL ASSERTION/i.test(String(e && e.message))) {
+          _sdkBroken = String(e.message).slice(0, 120);
+          try { if (window.__mtLog) window.__mtLog('sync:sdk broken ' + _sdkBroken.slice(0, 60)); } catch (_) {}
+          updateUI();
+        }
+      }
+    }
+    return _restUpload(day);
+  }
+  async function _restUpload(day) {
+    const gen = _authGen, uid = user.uid;
+    const token = await user.getIdToken();
+    const local = (TripStore.getDay ? TripStore.getDay(day) : (getLocal()[day] || []));
+    let level = 0;
+    try {
+      const trips = await MaptripRest.uploadDay({
+        projectId: (window.FIREBASE_CONFIG || {}).projectId, uid: uid, token: token, day: day,
+        build: cloud => {
+          if (gen !== _authGen) { const e = new Error('account-changed'); e.code = 'account-changed'; throw e; }
+          const clean = JSON.parse(JSON.stringify(mergeTrips(local, cloud)));
+          if (!clean.length) return { skip: true, trips: [] };
+          const fit = _fitForCloud(clean); level = fit.level;
+          return { trips: fit.trips, skip: _canon(fit.trips) === _canon(cloud) };
+        }
+      });
+      if (level && !trimmedDays.has(day)) { trimmedDays.add(day); toastMsg('ℹ️ ' + day + ' 資料較大，已壓縮路線後備份（車資等紀錄完整）'); }
+      warnedDays.delete(day);
+      _restOk++;
+      const ids = (trips || []).map(t => t.id);
+      _cloudDayIds[day] = ids.map(String);
+      try { if (window.__mtLog) window.__mtLog('sync:rest ok ' + day + ' n=' + ids.length); } catch (_) {}
+      return ids;
+    } catch (e) {
+      log('rest fail ' + day + ' ' + (e && e.code));
+      if (e && /rest-40[13]/.test(e.code || '')) _refreshToken('rest ' + e.code);
+      throw e;
+    }
+  }
+  async function _sdkUpload(day) {
     const gen = _authGen;
     const local = (TripStore.getDay ? TripStore.getDay(day) : (getLocal()[day] || []));
     const ref = daysCol().doc(day);
@@ -1204,7 +1253,9 @@
       canUpload: () => !!(ready && user),
       localDay: day => (TripStore.peekAll ? (TripStore.peekAll()[day] || []) : (getLocal()[day] || [])),
       localDays: () => (TripStore.peekAll ? TripStore.peekAll() : getLocal()),
-      kickNetwork: () => { try { db.disableNetwork().then(() => db.enableNetwork()); log('outbox: restart network'); } catch (_) {} _refreshToken('stuck'); },
+      // v1.1.503：SDK 寫入連卡兩次 → 改走 REST 備用路線＋換一次權杖。
+      //   （不再 disableNetwork/enableNetwork：12/26 21:29 的 INTERNAL ASSERTION 很可能就是在背景時這樣重開連線觸發的）
+      kickNetwork: () => { _preferRest = true; log('outbox: switch to REST'); _refreshToken('stuck'); },
       authErr: () => _authErr,
       reconcile: _reconcile
     });
@@ -1234,7 +1285,7 @@
   function status() {
     if (!cfgValid(window.FIREBASE_CONFIG) || typeof firebase === 'undefined') return { state: 'unconfigured' };
     if (!user) return { state: 'signedout' };
-    return { state: 'signedin', email: user.email, emailVerified: !!user.emailVerified, name: profileName || user.displayName || '', needsName: needsName, cloud: cloudInfo, cloudErr: _daysErr, lastHeal: _lastHeal };
+    return { sdkBroken: _sdkBroken, viaRest: _restOk, state: 'signedin', email: user.email, emailVerified: !!user.emailVerified, name: profileName || user.displayName || '', needsName: needsName, cloud: cloudInfo, cloudErr: _daysErr, lastHeal: _lastHeal };
   }
   // 資安 #6：重寄 Email 驗證信（同步面板「未驗證」提示的按鈕）。驗證完要重新整理才會更新狀態（reload user）。
   var _verifySentAt = 0;
@@ -1255,7 +1306,7 @@
     listBookkeepers: listBookkeepers, removeBookkeeper: removeBookkeeper,
     listLinkedDrivers: listLinkedDrivers, unlinkDriver: unlinkDriver,
     readDriverData: readDriverData, _slimTripForBk: _slimTripForBk, writeCommission: writeCommission, pullCommissions: pullCommissions,
-    _fitForCloud: _fitForCloud, _docBytes: _docBytes, _canon: _canon, _sameAsCloud: _sameAsCloud, uploadDay: uploadDay, reconcile: _reconcile,   // 供測試：單日太大時逐級瘦身保證紀錄上得去
+    _fitForCloud: _fitForCloud, _docBytes: _docBytes, _canon: _canon, _sameAsCloud: _sameAsCloud, uploadDay: uploadDay, reconcile: _reconcile, _sdkFatal: _sdkFatal,   // 供測試：單日太大時逐級瘦身保證紀錄上得去
     getAccess: getAccess, setAllowFareEdit: setAllowFareEdit,
     readExpenses: readExpenses, writeExpense: writeExpense, deleteExpense: deleteExpense, listenExpenses: listenExpenses,
     writeManualTrip: writeManualTrip, deleteManualTrip: deleteManualTrip,
