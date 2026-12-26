@@ -60,6 +60,15 @@
       });
     });
 
+    // v1.1.504：補進來的趟原本接在既有的後面（12/26 匯入救回的下午 20 趟排在今晚之後）→ 受影響的日子照開始時間排
+    Object.keys(affected).forEach(function (day) {
+      merged[day].sort(function (a, b) {
+        var x = (a && a.startTime) || 0, y = (b && b.startTime) || 0;
+        if (x !== y) return x - y;
+        return String((a && a.id) || '').localeCompare(String((b && b.id) || ''));
+      });
+    });
+
     var backupUid = backup.uid || '';
     var crossAccount = !!(backupUid && currentUid && backupUid !== currentUid);
     return {

@@ -61,6 +61,24 @@ window.TripStore = (function () {
     });
   }
 
+  // 純函式：把 days 物件裡順序不對的日子就地照 startTime 排好（同時間再比 id，結果固定）。回傳有動到的日子。
+  function byStart(a, b) {
+    const x = (a && a.startTime) || 0, y = (b && b.startTime) || 0;
+    if (x !== y) return x - y;
+    return String((a && a.id) || '').localeCompare(String((b && b.id) || ''));
+  }
+  function sortDays(days) {
+    const changed = [];
+    Object.keys(days || {}).forEach(d => {
+      const arr = days[d];
+      if (!Array.isArray(arr) || arr.length < 2) return;
+      for (let i = 1; i < arr.length; i++) {
+        if (byStart(arr[i - 1], arr[i]) > 0) { arr.sort(byStart); changed.push(d); return; }
+      }
+    });
+    return changed;
+  }
+
   async function init(storageKey) {
     lsKey = storageKey;
     try {
@@ -117,12 +135,23 @@ window.TripStore = (function () {
         }
       } catch (_) {}
 
+      // v1.1.504：每天的趟一律照開始時間排（12/26 匯入救回的趟接在今晚之後＝順序亂掉；
+      // 歷史清單、編輯車資都靠陣列順序，存檔就要是對的）。只改順序、不增不減。
+      try {
+        const fixed = sortDays(cache);
+        if (fixed.length) {
+          const puts = {}; fixed.forEach(d => { puts[d] = cache[d]; });
+          await idbWrite(puts, []);
+        }
+      } catch (_) {}
+
       Object.keys(cache).forEach(d => { dayJson[d] = JSON.stringify(cache[d]); });
     } catch (e) {
       // IndexedDB 整層失敗 → 退回 localStorage（行為與舊版完全相同）
       useLS = true;
       db = null;
       try { cache = JSON.parse(localStorage.getItem(storageKey) || '{}'); } catch (_) { cache = {}; }
+      try { if (sortDays(cache).length) localStorage.setItem(storageKey, JSON.stringify(cache)); } catch (_) {}
     }
   }
 
@@ -226,5 +255,5 @@ window.TripStore = (function () {
     return writeChain;
   }
 
-  return { init, getAll, setAll, getDay, setDays, peekAll, flush, bytes, mode, dayCount, clearAll };
+  return { init, getAll, setAll, getDay, setDays, peekAll, flush, bytes, mode, dayCount, clearAll, _sortDays: sortDays };
 })();
