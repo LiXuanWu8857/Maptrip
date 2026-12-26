@@ -393,8 +393,13 @@
         coords: at.coords, savedAt: now
       }));
     } catch (_) {}
+    // v1.1.501：記錄中的行程也存一份進保險箱（20 秒一次；WebView 被清空/重開機後接回）
+    try { if (global.MaptripVault && !ctx.testMode) MaptripVault.saveActive(at); } catch (_) {}
   }
-  function clearActiveTrip() { try { localStorage.removeItem(ACTIVE_KEY); } catch (_) {} }
+  function clearActiveTrip() {
+    try { localStorage.removeItem(ACTIVE_KEY); } catch (_) {}
+    try { if (global.MaptripVault && !ctx.testMode) MaptripVault.clearActive(); } catch (_) {}
+  }
 
   function restoreActiveTripIfAny() {
     if (A()) return;

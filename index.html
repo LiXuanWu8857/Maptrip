@@ -116,7 +116,7 @@ try {
 <link rel="manifest" href="manifest.json">
 <title>Maptrip 行程紀錄</title>
 <!-- index.html 版本：app.js 會比對此值，偵測到舊版 index 就自動重新整理 -->
-<script>window.INDEX_VERSION = '1.1.500';</script>
+<script>window.INDEX_VERSION = '1.1.501';</script>
 <!-- v1.1.491：第三方函式庫改放自家網站 vendor/（同一個 github.io），外部 CDN 只當備援。
      血淚：2026-12-14 unpkg 連得上但「不回應」（不是斷線，onerror 不會觸發）→ 這個在 <head> 的
      樣式表擋住整頁繪製＝全白，25 秒看門狗重載又卡住＝無限重開（App 看起來像閃退）。 -->
@@ -528,6 +528,9 @@ if (typeof firebase === 'undefined' || !firebase.auth || !firebase.firestore) {
 <!-- 通用工具函式（距離/格式化/費用/休息時間）：無依賴，最先載，app.js 薄包裝在載入時即引用 -->
 <script>document.write('<scr' + 'ipt src="js/util.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <script>document.write('<scr' + 'ipt src="js/store.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
+<!-- v1.1.501 行程保險箱（Documents 檔案，WebView 儲存被清空也還在）＋上傳待辦（未上傳 N 趟、自動重試） -->
+<script>document.write('<scr' + 'ipt src="js/trip-vault.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
+<script>document.write('<scr' + 'ipt src="js/cloud-outbox.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <!-- 記帳者補登紀錄的顯示層合併（不進 days）：sync.js/app.js/finance.js 都會用到，排在它們之前 -->
 <!-- 資安（v1.1.498）：雲端「別人寫的資料」消毒（MaptripSafe）；manual-trips.js / sync.js 會用，排在它們之前 -->
 <script>document.write('<scr' + 'ipt src="js/safe-data.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>

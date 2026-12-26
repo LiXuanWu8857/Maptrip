@@ -19,6 +19,12 @@ window.TripStore = (function () {
     ? structuredClone(o) : JSON.parse(JSON.stringify(o));
   const countTrips = (o) => Object.values(o).reduce((s, a) => s + (Array.isArray(a) ? a.length : 0), 0);
 
+  // v1.1.501：每次落盤的日子同時交給行程保險箱（Documents 檔案，WebView 儲存被清空也還在；見 trip-vault.js）
+  function _vault(puts) {
+    if (String(lsKey).indexOf('test') >= 0) return;   // 測試模式的資料不進保險箱
+    try { if (window.MaptripVault && puts && Object.keys(puts).length) window.MaptripVault.noteDays(puts); } catch (_) {}
+  }
+
   function openDb(name) {
     return new Promise((resolve, reject) => {
       const req = indexedDB.open(name, 1);
@@ -128,6 +134,9 @@ window.TripStore = (function () {
   function setAll(obj) {
     cache = clone(obj);
     if (useLS) {
+      const lsPuts = {};
+      Object.keys(cache).forEach(day => { const j = JSON.stringify(cache[day]); if (dayJson[day] !== j) { lsPuts[day] = cache[day]; dayJson[day] = j; } });
+      _vault(lsPuts);
       localStorage.setItem(lsKey, JSON.stringify(cache));
       return;
     }
@@ -141,6 +150,7 @@ window.TripStore = (function () {
     });
     if (!Object.keys(puts).length && !dels.length) return;
     const putsCopy = clone(puts);
+    _vault(putsCopy);
     writeChain = writeChain
       .then(() => idbWrite(putsCopy, dels))
       .catch(() => {
@@ -171,11 +181,13 @@ window.TripStore = (function () {
     });
     if (useLS) {
       // localStorage 退回模式：單一 blob，只能整包寫（quota 例外往外拋，呼叫端壓實重試）。
+      _vault(puts);
       if (Object.keys(puts).length || dels.length) localStorage.setItem(lsKey, JSON.stringify(cache));
       return;
     }
     if (!Object.keys(puts).length && !dels.length) return;
     const putsCopy = clone(puts);
+    _vault(putsCopy);
     writeChain = writeChain
       .then(() => idbWrite(putsCopy, dels))
       .catch(() => { try { localStorage.setItem(lsKey, JSON.stringify(cache)); } catch (_) {} });

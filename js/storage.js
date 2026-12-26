@@ -227,6 +227,8 @@
     const cutoff = Date.now() - 90 * 864e5;   // 保留 90 天的墓碑
     arr = arr.filter(d => (d.at || 0) > cutoff);
     localStorage.setItem(DELETED_KEY, JSON.stringify(arr));
+    // v1.1.501：保險箱也記墓碑（WebView 被清空後補回時，刪掉的趟不會復活）
+    try { if (window.MaptripVault && !(ctx && ctx.testMode)) MaptripVault.markDeleted(id); } catch (_) {}
   }
 
   // 明確從本機移除某趟（供刪除使用，不會被合併存檔／雲端救回）

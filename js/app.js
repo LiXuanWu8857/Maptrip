@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.500';
+const APP_VERSION  = '1.1.501';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -2721,6 +2721,10 @@ function _offlineGlRestore() {
 function startApp() {
   if (window.__mtReloadPending) return;   // 冷啟動自動 reload 即將發生：這一次絕不啟動
   TripStore.init(STORAGE_KEY).then(() => {
+    // v1.1.501：開機畫面載入行程前，先從行程保險箱（Documents 檔案）補回本機缺的趟（最多等 4 秒，
+    // 等不到就先開機、補回後自動重畫）。WebView 儲存被清空（12/26 重開機）時行程靠這個回來。
+    if (window.MaptripVault && STORAGE_KEY.indexOf('test') < 0) return MaptripVault.restoreAtBoot(4000).catch(() => {});
+  }).then(() => {
     // boot 在 .then 裡執行，丟出的例外會被 Promise 吞掉（畫面上完全無聲）——
     // GL 模式下若開機半途出錯（地圖引擎建不起來等），App 會呈現「按鈕全無反應、
     // 無法開始行程」的半死狀態。這裡接住：記下原因、防迴圈重載，重載後自動走標準地圖。
@@ -2740,6 +2744,7 @@ function startApp() {
     }
     // 開機合併有從備份撿回行程 → 讓使用者知道
     if (window._storeMerged > 0) setTimeout(() => toast(`已從備份補回 ${window._storeMerged} 趟行程`), 1200);
+    if (window._vaultRestored > 0) setTimeout(() => toast(`已從 App 內的行程保險箱補回 ${window._vaultRestored} 趟`), 2500);
   });
 }
 

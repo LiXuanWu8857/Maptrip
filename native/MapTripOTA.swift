@@ -39,6 +39,12 @@ enum MapTripOTA {
         return o
     }
 
+    /// v1.1.501：state.json 存在卻讀不到（還沒解鎖等）＝不能當成「沒有設定」，否則會退回機身舊版、還把 state.json 蓋掉
+    static var stateUnreadable: Bool {
+        guard let u = stateURL, FileManager.default.fileExists(atPath: u.path) else { return false }
+        return (try? Data(contentsOf: u)) == nil
+    }
+
     static func writeState(_ s: [String: Any]) {
         guard let base = baseDir, let u = stateURL else { return }
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
@@ -82,6 +88,7 @@ enum MapTripOTA {
 
     static func resolveLaunch() -> Launch {
         guard kMapTripUseLocalBundle else { return .remote }
+        if stateUnreadable { return .bundle }       // 讀不到就這次先用機身副本，但不要寫 state.json（不弄丟已下載的新版）
         var s = readState()
         if (s["mode"] as? String) == "remote" { return .remote }
 

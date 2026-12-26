@@ -1,12 +1,20 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.500**（2026-12-25）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.501**（2026-12-26）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
 
 - **Capacitor 6 hybrid App**：iOS 原生殼（WKWebView）遠端載入 GitHub Pages 網頁
   `https://lixuanwu8857.github.io/Maptrip/`。改網頁 code 不用重新打包 App。
+  - **v1.1.501 行程不再遺失（12/26 第三次掉行程：重開機後 WebView 儲存整個空了＋當天沒上雲）**：
+    ① `js/trip-vault.js`（MaptripVault）行程保險箱＝每次 TripStore 落盤也寫 `Documents/Maptrip備份/vault/u_<uid>/days/<日>.json`
+    （只增不減、刪除只記 deleted.json、.tmp 改名），開機（startApp，boot 前最多等 4 秒）本機缺的趟自動補回；owner.json 補回 data_uid；
+    讀不到＝locked 每 15 秒重試；active.json 接回記錄中；黑盒子抄到 vault/log.txt。② `js/cloud-outbox.js`（MaptripOutbox）上傳待辦：
+    `sync.js uploadDay` 改交易「讀→聯集→寫」、確認才算，失敗退避重試、卡住重開連線＋換權杖，頂列 `#upload-badge`「未上傳／未登入／登入失效 N 趟」，
+    首個伺服器快照後 `_reconcile`。③ file-backup.js：保險箱確認前不寫、本機 <80% 保險箱不寫、latest 聯集、當天 full 小 10% 不蓋。
+    ④ 原生：SceneDelegate 未解鎖不載網頁、MapTripOTA state.json 讀不到不覆寫（要 Mac Run）。詳見 `docs/行程不再遺失-v1.1.501.md`；
+    測試 `tests/vault/`（保險箱 35、待辦 17、同步端到端 16，免模擬器；browser.test.js 需 chromium）。
   - **v1.1.500 行程完成頁「↩ 繼續行程」（12/25 誤按結束）**：車資對話框標題列右側按鈕（`#fare-resume`，只在剛結束的
     完成頁顯示，編輯舊趟/存好車資後隱藏）。`recorder.resumeTrip(trip)`：endTrip 已落盤＋上雲的那趟整趟撤回
     （地圖線、今日清單、`removeTripFromStorage(id,{noTrash:true})`＝本機＋雲端＋墓碑、不進回收桶），再以**新 id**、

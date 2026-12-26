@@ -57,6 +57,7 @@
       // 失敗（多分頁/環境不支援）就安靜略過，不影響既有「localStorage 備援＋開機合併」路徑。
       try { db.enablePersistence({ synchronizeTabs: false }).catch(() => {}); } catch (_) {}
       ready = true;
+      _initOutbox();
       // 持久化登入狀態（即使關 App 也保持登入）
       auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
       auth.onAuthStateChanged(u => { user = u; onAuth(u); });
@@ -70,6 +71,7 @@
 
   function onAuth(u) {
     _authGen++;                                // v1.1.499：身分換了 → 舊的重試/自檢計時器全部作廢
+    _authErr = ''; _serverSnapSeen = false; Object.keys(_cloudDayIds).forEach(k => { delete _cloudDayIds[k]; });
     cloudInfo = null; _daysErr = ''; _daysRetry = 0; _healSettled = '';   // 不再沿用上一個帳號的「雲端 N 天」（12/20 面板顯示的是舊數字）
     if (_daysRetryT) { clearTimeout(_daysRetryT); _daysRetryT = null; }
     if (_healT) { clearTimeout(_healT); _healT = null; }
@@ -84,8 +86,12 @@
         // v1.1.494：清本機前先留一份 App 外的完整檔案（原生 App＋Filesystem 外掛才有；必須在清之前同步取資料）
         try { if (window.MaptripFileBackup) MaptripFileBackup.writeNow('preswitch-' + (prev || '')); } catch (_) {}
         _clearLocalForSwitch();                // 換帳號 → 先清本機
+        try { if (window.MaptripOutbox) MaptripOutbox._reset(); } catch (_) {}   // 上一個帳號的待辦不能推進這個帳號
       }
       _setDataUid(u.uid);
+      // v1.1.501：行程保險箱記住擁有者（WebView 被清空也知道是誰的）；換帳號則補回這個帳號保險箱裡的趟
+      try { if (window.MaptripVault) MaptripVault.onOwner(u.uid, { adoptLocal: !prev }); } catch (_) {}
+      try { if (window.MaptripOutbox) MaptripOutbox.kick('login'); } catch (_) {}
       // 記住登入過的帳號（給「免密碼快速切換」用；是否存密碼由同意欄決定，見 account-switch.js）
       try { if (window.MaptripAccounts) MaptripAccounts.onLogin(u.uid, u.email || '', u.displayName || ''); } catch (_) {}
       pullAndListen(); loadProfile(); loadPrefs(); setTimeout(processInviteClaims, 1500);
@@ -934,6 +940,7 @@
     try {
       const arr = localTombstones().filter(d => d && d.id !== id);
       localStorage.setItem('maptrip_deleted', JSON.stringify(arr));
+      try { if (window.MaptripVault) MaptripVault.undelete(id); } catch (_) {}
       pushDeleted();   // 讀更新後的本機墓碑推上雲端（去掉這個 id）
     } catch (_) {}
   }
@@ -999,6 +1006,18 @@
           if (ch.type === 'removed') return;   // 雲端整天消失交由墓碑機制處理，不動本機
           cloud[ch.doc.id] = ch.doc.data().trips || [];
         });
+        // v1.1.501：伺服器確認過的雲端趟 id（快取/尚未送出的本機寫入不算）
+        const fromServer = !(snap.metadata && snap.metadata.fromCache);
+        if (fromServer) {
+          const docs = firstSnap || !_serverSnapSeen ? snap.docs : snap.docChanges().filter(ch => ch.type !== 'removed').map(ch => ch.doc);
+          docs.forEach(doc => {
+            if (doc.metadata && doc.metadata.hasPendingWrites) return;
+            const ids = ((doc.data() || {}).trips || []).map(t => String(t && t.id));
+            _cloudDayIds[doc.id] = ids;
+            try { if (window.MaptripOutbox) MaptripOutbox.markCloud(doc.id, ids); } catch (_) {}
+          });
+          if (!_serverSnapSeen) { _serverSnapSeen = true; setTimeout(_reconcile, 4000); }
+        }
         _daysErr = ''; _daysRetry = 0;
         let tripCount = cloudInfo ? cloudInfo.trips : 0;
         if (firstSnap) {
@@ -1079,46 +1098,102 @@
       TripStore.setAll(local);
       if (window.refreshAfterSync) window.refreshAfterSync();
     }
-    toPush.forEach(syncDay);
+    if (toPush.length) {
+      if (window.MaptripOutbox) MaptripOutbox.enqueue(toPush, 'merge'); else toPush.forEach(syncDay);
+    }
   }
 
-  async function syncDay(day) {
-    if (!ready || !user) return;
-    // 只讀這一天（v1.1.458，免 clone 整個歷史；沒有 getDay 的舊版退回全量讀）
+  // v1.1.501：上傳一天＝交易「讀雲端→聯集→寫回」，成功（伺服器確認）才 resolve，回傳雲端這天的趟 id。
+  //   以前用 get()+set()：get 失敗被吞掉＝拿本機當全部去覆蓋雲端（可能蓋掉別台補的趟）、
+  //   失敗只跳一次 toast 就再也不試。現在失敗會丟錯，交給 MaptripOutbox 退避重試＋畫面顯示「未上傳 N 趟」。
+  async function uploadDay(day) {
+    if (!ready || !user) { const e = new Error('signed-out'); e.code = 'signed-out'; throw e; }
+    const gen = _authGen;
     const local = (TripStore.getDay ? TripStore.getDay(day) : (getLocal()[day] || []));
+    const ref = daysCol().doc(day);
+    let level = 0;
     try {
-      const ref = daysCol().doc(day);
-      // 先讀雲端現有資料，與本機「合併」（依 id 聯集、保留較完整那筆），再寫回。
-      // 這樣即使本機一時異常少了幾趟，也絕不會把雲端已有的資料覆蓋掉／刪掉。
-      let cloud = [];
-      try { const snap = await ref.get(); if (snap.exists) cloud = snap.data().trips || []; } catch (_) {}
-      const merged = mergeTrips(local, cloud);
-      // JSON 往返去掉 undefined 欄位（Firestore 會以 invalid-argument 拒收 undefined）
-      const clean = JSON.parse(JSON.stringify(merged));
-      if (clean.length) {
-        const fit = _fitForCloud(clean);     // 太大就瘦身，保證紀錄一定上得去（不再整天靜默失敗）
-        await ref.set({ trips: fit.trips, updatedAt: Date.now() });
-        if (fit.level && !trimmedDays.has(day)) {
-          trimmedDays.add(day);
-          toastMsg('ℹ️ ' + day + ' 資料較大，已壓縮路線後備份（車資等紀錄完整）');
-        }
+      const ids = await db.runTransaction(tx => tx.get(ref).then(snap => {
+        if (gen !== _authGen) { const e = new Error('account-changed'); e.code = 'account-changed'; throw e; }
+        const cloud = snap.exists ? ((snap.data() || {}).trips || []) : [];
+        // JSON 往返去掉 undefined 欄位（Firestore 會以 invalid-argument 拒收 undefined）
+        const clean = JSON.parse(JSON.stringify(mergeTrips(local, cloud)));
+        if (!clean.length) return [];
+        const fit = _fitForCloud(clean);     // 太大就瘦身，保證紀錄一定上得去
+        level = fit.level;
+        tx.set(ref, { trips: fit.trips, updatedAt: Date.now() });
+        return fit.trips.map(t => t.id);
+      }));
+      if (level && !trimmedDays.has(day)) {
+        trimmedDays.add(day);
+        toastMsg('ℹ️ ' + day + ' 資料較大，已壓縮路線後備份（車資等紀錄完整）');
       }
-      // 不再自動刪除雲端整天資料，避免本機異常把雲端清空（資料安全優先）
       warnedDays.delete(day);
+      _cloudDayIds[day] = ids.map(String);
+      return ids;
     } catch (e) {
       log('syncDay fail ' + day + ' ' + (e && e.code));
-      // 備份失敗要讓使用者知道（例如單日資料超過 Firestore 1MB 上限）
-      if (!warnedDays.has(day)) {
+      if (e && /permission-denied|unauthenticated/.test(e.code || '')) _refreshToken('upload ' + e.code);
+      if (e && e.code !== 'timeout' && e.code !== 'unavailable' && !warnedDays.has(day)) {
         warnedDays.add(day);
-        toastMsg('⚠ 雲端備份失敗：' + day + '（' + ((e && e.code) || '未知錯誤') + '）');
+        toastMsg('⚠ 雲端備份失敗：' + day + '（' + ((e && e.code) || '未知錯誤') + '），會自動重試');
       }
+      throw e;
     }
+  }
+  function syncDay(day) {
+    if (window.MaptripOutbox) { MaptripOutbox.enqueue([day]); return Promise.resolve(); }
+    return uploadDay(day).catch(() => {});
   }
 
   function syncDays(keys) {
     // v1.1.494：每次存檔也排一份 App 外檔案備份（原生 App；20 秒防抖）——雲端沒上去時資料仍拿得出來
     try { if (keys && window.MaptripFileBackup) MaptripFileBackup.schedule(); } catch (_) {}
-    if (ready && user && keys) keys.forEach(syncDay);
+    if (!keys || !keys.length) return;
+    // v1.1.501：不管有沒有登入都先記進上傳待辦；登入/連網/回前景會自動補傳，沒確認前頂列顯示「未上傳 N 趟」
+    if (window.MaptripOutbox) { MaptripOutbox.enqueue(keys, 'save'); return; }
+    if (ready && user) keys.forEach(d => uploadDay(d).catch(() => {}));
+  }
+
+  // 雲端每天有哪些趟（只算伺服器確認過的）：給「未上傳 N 趟」計數、以及保險箱補回後的對帳
+  const _cloudDayIds = {};
+  let _serverSnapSeen = false;
+  // 本機有、雲端沒有的活趟所在日子 → 放進待辦（只在延續同帳號時；避免把別帳號殘留推進來）
+  function _reconcile() {
+    if (!ready || !user || !_pushLocalOK || !_serverSnapSeen || !window.MaptripOutbox) return;
+    const local = TripStore.peekAll ? TripStore.peekAll() : getLocal();
+    const dead = deletedIdSet(), days = [];
+    Object.keys(local).forEach(day => {
+      const have = {}; (_cloudDayIds[day] || []).forEach(i => { have[i] = 1; });
+      if ((local[day] || []).some(t => t && t.id != null && !dead.has(t.id) && !have[String(t.id)])) days.push(day);
+    });
+    if (days.length) { log('reconcile ' + days.length + ' days'); MaptripOutbox.enqueue(days, 'reconcile'); }
+  }
+  // 12/26：整天有網路卻沒上傳、重新登入後馬上正常 → 那份登入很可能早就失效（權杖換不到新的），
+  // 寫入一直排隊、沒有任何錯誤。上傳卡住/被拒時主動換一次權杖；換不到＝登入失效，頂列直接寫「登入失效」。
+  let _authErr = '', _tokAt = 0;
+  function _refreshToken(why) {
+    if (!user || !user.getIdToken || Date.now() - _tokAt < 60000) return;
+    _tokAt = Date.now();
+    user.getIdToken(true).then(() => {
+      if (_authErr) { _authErr = ''; updateUI(); try { MaptripOutbox.kick('token'); } catch (_) {} }
+    }, e => {
+      const c = (e && e.code) || 'error';
+      if (c !== 'auth/network-request-failed') { _authErr = c; updateUI(); try { MaptripOutbox.render(); } catch (_) {} }
+      try { if (window.__mtLog) window.__mtLog('sync:token refresh fail ' + c + ' (' + why + ')'); } catch (_) {}
+    });
+  }
+  function _initOutbox() {
+    if (!window.MaptripOutbox) return;
+    MaptripOutbox.init({
+      upload: uploadDay,
+      canUpload: () => !!(ready && user),
+      localDay: day => (TripStore.peekAll ? (TripStore.peekAll()[day] || []) : (getLocal()[day] || [])),
+      localDays: () => (TripStore.peekAll ? TripStore.peekAll() : getLocal()),
+      kickNetwork: () => { try { db.disableNetwork().then(() => db.enableNetwork()); log('outbox: restart network'); } catch (_) {} _refreshToken('stuck'); },
+      authErr: () => _authErr,
+      reconcile: _reconcile
+    });
   }
 
   // 換日遷移專用：把指定日子的雲端文件「覆寫」成本機給定內容（不 merge、不 union）。
@@ -1166,7 +1241,7 @@
     listBookkeepers: listBookkeepers, removeBookkeeper: removeBookkeeper,
     listLinkedDrivers: listLinkedDrivers, unlinkDriver: unlinkDriver,
     readDriverData: readDriverData, _slimTripForBk: _slimTripForBk, writeCommission: writeCommission, pullCommissions: pullCommissions,
-    _fitForCloud: _fitForCloud, _docBytes: _docBytes,   // 供測試：單日太大時逐級瘦身保證紀錄上得去
+    _fitForCloud: _fitForCloud, _docBytes: _docBytes, uploadDay: uploadDay, reconcile: _reconcile,   // 供測試：單日太大時逐級瘦身保證紀錄上得去
     getAccess: getAccess, setAllowFareEdit: setAllowFareEdit,
     readExpenses: readExpenses, writeExpense: writeExpense, deleteExpense: deleteExpense, listenExpenses: listenExpenses,
     writeManualTrip: writeManualTrip, deleteManualTrip: deleteManualTrip,
