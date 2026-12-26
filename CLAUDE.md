@@ -7,6 +7,10 @@
 
 - **Capacitor 6 hybrid App**：iOS 原生殼（WKWebView）遠端載入 GitHub Pages 網頁
   `https://lixuanwu8857.github.io/Maptrip/`。改網頁 code 不用重新打包 App。
+  - **v1.1.507 不再開 Firestore 離線快取＋支出寫入/刪除也走 REST（12/26 23:44 新增支出又跳 INTERNAL ASSERTION）**：
+    拿掉了 v1.1.503 的重開連線後 SDK 還是壞第二次 → 懷疑 SDK 自己的 IndexedDB 離線快取（WebView 儲存被清/換過後）壞掉。
+    `sync.js init` 不再 `enablePersistence`（`window.__MT_FS_PERSIST` 才開）；離線重送改由 outbox＋保險箱負責；首個 days 快照若是空的快取快照就略過（等伺服器）。
+    `writeExpense/deleteExpense` 走 `_withRest`（SDK 15–20 秒/內部錯誤 → `MaptripRest.patchDoc`（updateMask＝merge）/`deleteDoc`）。測試 sync-e2e ⑫⑬。
   - **v1.1.506 地圖精簡開關收進設定（使用者要求）**：地圖上的 `#declutter-toggle` 浮動鈕拿掉，改成「☰ → ⚙️ 設定」裡的 `#declutter-menu-btn`「🧹 地圖精簡：開／關」
     （`data-menu="declutter"` → `_dispatchMenu` 關選單＋`MaptripDeclutter.toggle()`，toast 提示；標準地圖時藏起來）。預設精簡、記憶 `maptrip_declutter` 不變。測試 declutter 28 項。
   - **v1.1.505 地圖拿掉停車場藍 P（12/27 使用者嫌地圖太亂）**：`js/transit.js` 移除 mt-parking 圖層與圖示，捷運/火車/機場/加油站照舊；
