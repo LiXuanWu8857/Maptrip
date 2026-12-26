@@ -7,6 +7,10 @@
 
 - **Capacitor 6 hybrid App**：iOS 原生殼（WKWebView）遠端載入 GitHub Pages 網頁
   `https://lixuanwu8857.github.io/Maptrip/`。改網頁 code 不用重新打包 App。
+  - **v1.1.504 不再開 Firestore 離線快取＋支出寫入/刪除也走 REST（12/26 23:44 新增支出又跳 INTERNAL ASSERTION）**：
+    拿掉了 v1.1.503 的重開連線後 SDK 還是壞第二次 → 懷疑 SDK 自己的 IndexedDB 離線快取（WebView 儲存被清/換過後）壞掉。
+    `sync.js init` 不再 `enablePersistence`（`window.__MT_FS_PERSIST` 才開）；離線重送改由 outbox＋保險箱負責；首個 days 快照若是空的快取快照就略過（等伺服器）。
+    `writeExpense/deleteExpense` 走 `_withRest`（SDK 15–20 秒/內部錯誤 → `MaptripRest.patchDoc`（updateMask＝merge）/`deleteDoc`）。測試 sync-e2e ⑫⑬。
   - **v1.1.503 Firestore SDK 壞掉時的備用上傳（12/26 21:29 血淚）**：SDK 出現「INTERNAL ASSERTION FAILED: Unexpected state」後
     所有讀寫都失敗（不重開不會好），當天 11 趟上不去（都在保險箱）。新模組 `js/firestore-rest.js`（MaptripRest）用 Firestore REST API
     ＋登入權杖：GET→聯集→PATCH（帶 updateTime/exists=false 前提，被搶先改就重讀，等同交易），規則照樣把關。`sync.js uploadDay`：

@@ -105,5 +105,24 @@
     return out;
   }
 
-  global.MaptripRest = { uploadDay: uploadDay, listDocs: listDocs, enc: enc, dec: dec };
+  function _docUrl(opts) {
+    return BASE + encodeURIComponent(opts.projectId) + '/databases/(default)/documents/' +
+      String(opts.path).split('/').map(encodeURIComponent).join('/');
+  }
+  // 寫一份文件。merge=true ＝只更新給的欄位（等同 SDK set(..., {merge:true})）
+  async function patchDoc(opts) {
+    var qs = '';
+    if (opts.merge) qs = '?' + Object.keys(opts.data || {}).map(function (k) { return 'updateMask.fieldPaths=' + encodeURIComponent(k); }).join('&');
+    var r = await _req(_docUrl(opts) + qs, { method: 'PATCH', headers: { Authorization: 'Bearer ' + opts.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: enc(opts.data || {}).mapValue.fields || {} }) });
+    if (!r.ok) throw Object.assign(new Error('PATCH ' + r.status), { code: 'rest-' + r.status });
+    return true;
+  }
+  async function deleteDoc(opts) {
+    var r = await _req(_docUrl(opts), { method: 'DELETE', headers: { Authorization: 'Bearer ' + opts.token } });
+    if (!r.ok && r.status !== 404) throw Object.assign(new Error('DELETE ' + r.status), { code: 'rest-' + r.status });
+    return true;
+  }
+
+  global.MaptripRest = { uploadDay: uploadDay, listDocs: listDocs, patchDoc: patchDoc, deleteDoc: deleteDoc, enc: enc, dec: dec };
 })(typeof window !== 'undefined' ? window : globalThis);
