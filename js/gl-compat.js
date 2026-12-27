@@ -564,6 +564,7 @@
       try { localStorage.removeItem('mt_glfail'); localStorage.removeItem('mt_rl'); } catch (e) {}
       try { installTwShields(self.gl); } catch (e) {}   // 台灣公路盾牌
       try { if (window.MaptripTransit) MaptripTransit.install(self.gl, window.MaptripNav && MaptripNav.open); } catch (e) {}  // 車站/機場/加油站 + 點擊導航
+      try { if (window.MaptripDeclutter) MaptripDeclutter.install(self.gl); } catch (e) {}   // 精簡/完整（v1.1.505）
       trimStyleMemory(self.gl);                          // 隱藏 3D 建築省記憶體
       var q = self._queue; self._queue = [];
       q.forEach(function (fn) { try { fn(); } catch (e) {} });
@@ -584,6 +585,7 @@
       try { localStorage.removeItem('mt_glfail'); localStorage.removeItem('mt_rl'); } catch (e) {}
       try { installTwShields(self.gl); } catch (e) {}
       try { if (window.MaptripTransit) MaptripTransit.install(self.gl, window.MaptripNav && MaptripNav.open); } catch (e) {}
+      try { if (window.MaptripDeclutter) MaptripDeclutter.install(self.gl); } catch (e) {}   // 精簡/完整（v1.1.505）
       trimStyleMemory(self.gl);
       var q = self._queue; self._queue = [];
       q.forEach(function (fn) { try { fn(); } catch (e) {} });

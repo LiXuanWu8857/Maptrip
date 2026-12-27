@@ -2633,6 +2633,8 @@ function boot() {
   setTimeout(() => { if (!activeTrip) retrySnapBacklog(); }, 10000);
   // 單行道方向：上次開著就自動還原顯示（地圖穩定後），並同步常駐鈕的 .active 態
   setTimeout(() => { try { if (window.MaptripOneway) MaptripOneway.init(); _syncOnewayBtn(); } catch (_) {} }, 1800);
+  // 地圖精簡/完整鈕（v1.1.505，邏輯在 map-declutter.js）
+  try { if (window.MaptripDeclutter) MaptripDeclutter.init(); } catch (_) {}
   // 預約：載入本機快取、更新 12h 紅點、啟動 App 內提醒輪詢
   try { if (window.MaptripBooking) MaptripBooking.init({ testMode: TEST_MODE_ON }); } catch (_) {}
   setTimeout(checkForUpdate, 2000);

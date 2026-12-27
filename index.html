@@ -232,6 +232,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
         '#gps-badge{top:56px!important}' +
         '#tile-toggle{top:56px!important}' +
         '#oneway-toggle{top:56px!important}' +
+        '#declutter-toggle{top:56px!important}' +
         // 預約滿版頁同病：reload 場次 viewport 已整體下移，標題列不可再套 safe-area（否則雙重下移＝頂端多一條空白）
         '.bk-overlay .bk-head{padding-top:8px!important}';
       document.head.appendChild(s);
@@ -333,6 +334,8 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 <button id="tile-toggle">🛰 衛星</button>
 <!-- 單行道方向常駐切換鈕（衛星鈕右邊、同尺寸樣式）：onclick→MaptripOneway.toggle() -->
 <button id="oneway-toggle" onclick="toggleOnewayBtn()">➡️ 單行道</button>
+<!-- v1.1.505 地圖精簡/完整切換鈕（單行道右邊，只在向量地圖顯示）：MaptripDeclutter -->
+<button id="declutter-toggle" style="display:none">🧹 精簡</button>
 
 <!-- Solo Trip Bar：左右滑或按箭頭切換趟次 -->
 <div id="solo-bar" style="display:none">
@@ -596,11 +599,13 @@ if (typeof firebase === 'undefined' || !firebase.auth || !firebase.firestore) {
 <script>document.write('<scr' + 'ipt src="js/desktop-mode.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <!-- 底部 sheet 可拖曳展開（把手/標題列往上拉到全螢幕）：無依賴，app.js init 時 wire -->
 <script>document.write('<scr' + 'ipt src="js/sheet-drag.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
-<!-- 一鍵導航選單（純 UI）＋ 向量地圖車站/機場/加油站/停車場圖層（gl-compat 樣式載入後安裝） -->
+<!-- 一鍵導航選單（純 UI）＋ 向量地圖車站/機場/加油站圖層（gl-compat 樣式載入後安裝） -->
 <script>document.write('<scr' + 'ipt src="js/route-guide.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <script>document.write('<scr' + 'ipt src="js/nav.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <script>document.write('<scr' + 'ipt src="js/autonav.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <script>document.write('<scr' + 'ipt src="js/transit.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
+<!-- 地圖精簡/完整切換（v1.1.505，gl-compat 樣式載入後 install） -->
+<script>document.write('<scr' + 'ipt src="js/map-declutter.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <!-- 找附近（加油站／停車場）：Overpass 依直線距離排序、點一下用 MaptripNav 開車導航 -->
 <script>document.write('<scr' + 'ipt src="js/nearby.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <!-- 搜尋地址：Nominatim 地理編碼 → 跳轉地圖並放可導航標記 -->

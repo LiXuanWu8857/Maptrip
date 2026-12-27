@@ -9,6 +9,9 @@
   `https://lixuanwu8857.github.io/Maptrip/`。改網頁 code 不用重新打包 App。
   - **v1.1.505 地圖拿掉停車場藍 P（12/27 使用者嫌地圖太亂）**：`js/transit.js` 移除 mt-parking 圖層與圖示，捷運/火車/機場/加油站照舊；
     選單「停車場」搜尋（nearby.js）不受影響。標準地圖（Google 圖磚）的停車場不動。測試 `tests/map/transit-no-parking.test.js`（12 項，舊版 5 項失敗）。
+    同版加「🧹 精簡／🗺 完整」切換鈕（使用者選的方案 4，單行道鈕右邊、只在向量地圖顯示，預設精簡，記 `maptrip_declutter`）：新模組 `js/map-declutter.js`（MaptripDeclutter），
+    gl-compat 兩個就緒路徑在 Transit 後 `install(gl)`。精簡＝捷運/火車圖示不重疊、站名 z16.3/加油站名 z16.8、盾牌只留 motorway/trunk/primary 且間距 600、
+    highway-name-minor/label_other z16.6、highway-name-path z17.5；完整＝還原原值。預覽頁在分支 claude/map-preview（preview/map-preview.html）。測試 `tests/map/declutter.test.js`（27 項）。
   - **v1.1.503 Firestore SDK 壞掉時的備用上傳（12/26 21:29 血淚）**：SDK 出現「INTERNAL ASSERTION FAILED: Unexpected state」後
     所有讀寫都失敗（不重開不會好），當天 11 趟上不去（都在保險箱）。新模組 `js/firestore-rest.js`（MaptripRest）用 Firestore REST API
     ＋登入權杖：GET→聯集→PATCH（帶 updateTime/exists=false 前提，被搶先改就重讀，等同交易），規則照樣把關。`sync.js uploadDay`：

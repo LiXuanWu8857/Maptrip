@@ -154,6 +154,19 @@ html, body {
 #oneway-toggle.active {
   background: rgba(26,115,232,0.92); color: #fff; border-color: rgba(26,115,232,0.9);
 }
+/* v1.1.505 地圖精簡/完整切換鈕：單行道鈕右邊（left 由 map-declutter.js 依單行道鈕實際位置校正） */
+#declutter-toggle {
+  position: fixed; top: calc(env(safe-area-inset-top, 0px) + 56px); left: 176px;
+  background: rgba(255,255,255,0.9); backdrop-filter: blur(8px);
+  border: 1px solid rgba(0,0,0,0.12); color: #202124;
+  border-radius: 20px; padding: 4px 12px; font-size: 0.72rem;
+  cursor: pointer; z-index: 15; font-family: inherit;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.12);
+}
+#declutter-toggle:active { opacity: 0.7; }
+#declutter-toggle.active {
+  background: rgba(26,115,232,0.92); color: #fff; border-color: rgba(26,115,232,0.9);
+}
 
 #solo-bar {
   position: fixed; bottom: calc(env(safe-area-inset-bottom, 0px) + 64px); left: 12px; right: 12px;
@@ -1555,6 +1568,8 @@ textarea.bk-in { resize: vertical; }
   #tile-toggle { background: rgba(30,30,30,0.9); border-color: rgba(255,255,255,0.12); color: #e8eaed; box-shadow: 0 1px 4px rgba(0,0,0,0.4); }
   #oneway-toggle { background: rgba(30,30,30,0.9); border-color: rgba(255,255,255,0.12); color: #e8eaed; box-shadow: 0 1px 4px rgba(0,0,0,0.4); }
   #oneway-toggle.active { background: rgba(138,180,248,0.92); color: #0b0b0b; border-color: rgba(138,180,248,0.9); }
+  #declutter-toggle { background: rgba(30,30,30,0.9); border-color: rgba(255,255,255,0.12); color: #e8eaed; box-shadow: 0 1px 4px rgba(0,0,0,0.4); }
+  #declutter-toggle.active { background: rgba(138,180,248,0.92); color: #0b0b0b; border-color: rgba(138,180,248,0.9); }
 
   #trip-sheet, #history-sheet { background: #1a1a1a; border-top-color: rgba(255,255,255,0.07); box-shadow: 0 -4px 24px rgba(0,0,0,0.4); }
   .sheet-handle { background: rgba(255,255,255,0.12); }
