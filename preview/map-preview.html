@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maptrip 地圖精簡預覽</title>
+<link rel="stylesheet" href="../vendor/maplibre-gl@4.7.1/maplibre-gl.css">
+<style>
+  html,body{margin:0;height:100%;font:15px/1.4 -apple-system,"PingFang TC",system-ui,sans-serif;background:#f4f4f4}
+  #map{position:absolute;inset:0}
+  #bar{position:absolute;left:8px;right:8px;top:max(8px,env(safe-area-inset-top));z-index:5;display:flex;gap:6px;flex-wrap:wrap}
+  #bar button{border:0;border-radius:18px;padding:9px 13px;background:#fff;color:#222;box-shadow:0 1px 4px rgba(0,0,0,.25);font:inherit;min-height:40px}
+  #bar button.on{background:#1a73e8;color:#fff}
+  #desc{position:absolute;left:8px;right:8px;bottom:max(10px,env(safe-area-inset-bottom));z-index:5;background:rgba(255,255,255,.95);border-radius:12px;padding:10px 12px;box-shadow:0 1px 5px rgba(0,0,0,.25)}
+  #toggle{position:absolute;right:10px;top:120px;z-index:5;display:none;border:0;border-radius:12px;padding:9px 12px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25);font:inherit}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="bar"></div>
+<button id="toggle">精簡</button>
+<div id="desc">載入地圖中…</div>
+<script src="../vendor/maplibre-gl@4.7.1/maplibre-gl.js"></script>
+<script src="../js/gl-compat.js"></script>
+<script src="../js/transit.js"></script>
+<script>
+{
+  // 預覽用：跟 App 同一套引擎（MapLibre 4.7.1）、同一份樣式（OpenFreeMap Positron）、
+  // 同一份台灣盾牌與站點圖層（js/gl-compat.js、js/transit.js），只在這頁切換各方案的差異。
+  const VARIANTS = [
+    { k: 'orig', name: '原本', d: '現在線上的樣子（v1.1.504）：有停車場藍 P。' },
+    { k: 'v505', name: 'v1.1.505', d: 'PR #9：只拿掉停車場 P，其他不變。' },
+    { k: 'p1', name: '方案 1', d: '只留計程車用得到的：捷運/火車圖示不再互相重疊，站名和加油站名要放大才出現。' },
+    { k: 'p2', name: '方案 2', d: '跑行程時自動精簡（藍線＝示意行程）：藏小路名、地區名和圖示的文字，只留圖示和大路名。空車時回到 v1.1.505。' },
+    { k: 'p3', name: '方案 3', d: '少一點標籤：路牌只留國道/快速/省道等級且間距加大，小路名和地區名要更放大才出現。' },
+    { k: 'p4', name: '方案 4', d: '右上加「精簡/完整」鈕自己切：精簡＝方案 1＋3，完整＝v1.1.505。點右上按鈕試試。' }
+  ];
+  const map = new maplibregl.Map({
+    container: 'map', style: 'https://tiles.openfreemap.org/styles/positron',
+    center: [121.5335, 25.0415], zoom: 15.6, attributionControl: false, maxZoom: 20,
+    localIdeographFontFamily: '-apple-system, "PingFang TC", "Heiti TC", "Microsoft JhengHei", system-ui, sans-serif'
+  });
+  const bar = document.getElementById('bar'), desc = document.getElementById('desc'), tog = document.getElementById('toggle');
+  bar.innerHTML = VARIANTS.map(v => `<button data-k="${v.k}">${v.name}</button>`).join('');
+  let orig = {}, simple = true;
+
+  function drawParking() {   // 原本 transit.js 的藍 P（v1.1.504），只給「原本」用
+    const P = 2, s = 20, c = document.createElement('canvas'); c.width = c.height = s * P;
+    const x = c.getContext('2d'), d = s * P, p = 2 * P, r = 4 * P, w = d - 2 * p;
+    x.beginPath(); x.moveTo(p + r, p); x.arcTo(p + w, p, p + w, p + w, r); x.arcTo(p + w, p + w, p, p + w, r);
+    x.arcTo(p, p + w, p, p, r); x.arcTo(p, p, p + w, p, r); x.closePath();
+    x.fillStyle = '#1a56b0'; x.fill(); x.lineWidth = 1.4 * P; x.strokeStyle = '#fff'; x.stroke();
+    x.fillStyle = '#fff'; x.font = 'bold ' + (12 * P) + 'px system-ui,-apple-system,Arial';
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('P', d / 2, d / 2 + 0.5 * P);
+    return x.getImageData(0, 0, c.width, c.height);
+  }
+  function src() { const s = map.getStyle().sources; for (const id in s) if (s[id].type === 'vector') return id; }
+
+  function setup() {
+    try { MaptripTwShields.install(map); } catch (e) {}
+    try { MaptripTransit.install(map, null); } catch (e) {}
+    map.getStyle().layers.forEach(l => { if (l.type === 'fill-extrusion') map.setLayoutProperty(l.id, 'visibility', 'none'); });
+    map.addImage('pv-parking', drawParking(), { pixelRatio: 2 });
+    const s = src(), f = ['==', ['get', 'class'], 'parking'];
+    map.addLayer({ id: 'pv-parking-icon', type: 'symbol', source: s, 'source-layer': 'poi', minzoom: 14.5, filter: f,
+      layout: { 'icon-image': 'pv-parking', 'icon-size': 0.62, 'icon-allow-overlap': false } });
+    map.addLayer({ id: 'pv-parking-lbl', type: 'symbol', source: s, 'source-layer': 'poi', minzoom: 15.5, filter: f,
+      layout: { 'text-field': ['coalesce', ['get', 'name:zh'], ['get', 'name']], 'text-font': ['Noto Sans Regular'], 'text-size': 11.5,
+        'text-offset': [0, 1.05], 'text-anchor': 'top', 'text-optional': true },
+      paint: { 'text-color': '#0b57cf', 'text-halo-color': '#fff', 'text-halo-width': 1.4 } });
+    const c = map.getCenter();   // 示意行程線（方案 2）
+    map.addSource('pv-trip', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString',
+      coordinates: [[c.lng + 0.0006, c.lat - 0.012], [c.lng + 0.0004, c.lat - 0.004], [c.lng, c.lat], [c.lng - 0.0005, c.lat + 0.006]] } } });
+    map.addLayer({ id: 'pv-trip', type: 'line', source: 'pv-trip', layout: { visibility: 'none', 'line-cap': 'round' },
+      paint: { 'line-color': '#1a73e8', 'line-width': 7 } });
+    // 記下會動到的圖層原始設定，切換方案時先還原
+    map.getStyle().layers.forEach(l => { orig[l.id] = { min: l.minzoom || 0, vis: (l.layout || {}).visibility || 'visible',
+      ov: (l.layout || {})['icon-allow-overlap'], sp: (l.layout || {})['symbol-spacing'], f: l.filter }; });
+    const pick = (location.hash || '#orig').slice(1);
+    apply(VARIANTS.some(v => v.k === pick) ? pick : 'orig');
+  }
+
+  function reset() {
+    for (const id in orig) {
+      const o = orig[id]; if (!map.getLayer(id)) continue;
+      map.setLayoutProperty(id, 'visibility', o.vis);
+      map.setLayerZoomRange(id, o.min, 24);
+      if (o.ov !== undefined) map.setLayoutProperty(id, 'icon-allow-overlap', o.ov);
+      if (o.sp !== undefined) map.setLayoutProperty(id, 'symbol-spacing', o.sp);
+      if (id === 'maptrip-tw-shields') map.setFilter(id, o.f);
+    }
+  }
+  const hide = ids => ids.forEach(id => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', 'none'));
+  const zoomFrom = (ids, z) => ids.forEach(id => map.getLayer(id) && map.setLayerZoomRange(id, z, 24));
+  function plan1() {
+    ['mt-metro-icon', 'mt-train-icon'].forEach(id => map.setLayoutProperty(id, 'icon-allow-overlap', false));
+    zoomFrom(['mt-metro-lbl', 'mt-train-lbl'], 16.3); zoomFrom(['mt-fuel-lbl'], 16.8);
+  }
+  function plan3() {
+    const f = orig['maptrip-tw-shields'].f;
+    map.setFilter('maptrip-tw-shields', ['all', f, ['match', ['get', 'class'], ['motorway', 'trunk', 'primary'], true, false]]);
+    map.setLayoutProperty('maptrip-tw-shields', 'symbol-spacing', 600);
+    zoomFrom(['highway-name-minor', 'label_other'], 16.6); zoomFrom(['highway-name-path'], 17.5);
+  }
+  function apply(k) {
+    reset(); tog.style.display = 'none';
+    if (k !== 'orig') hide(['pv-parking-icon', 'pv-parking-lbl']);
+    if (k === 'p1') plan1();
+    if (k === 'p2') { hide(['highway-name-minor', 'highway-name-path', 'label_other', 'waterway_line_label',
+      'mt-metro-lbl', 'mt-train-lbl', 'mt-fuel-lbl']); map.setLayoutProperty('pv-trip', 'visibility', 'visible'); }
+    if (k === 'p3') plan3();
+    if (k === 'p4') { tog.style.display = 'block'; tog.textContent = simple ? '精簡' : '完整'; if (simple) { plan1(); plan3(); } }
+    bar.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === k));
+    desc.textContent = VARIANTS.find(v => v.k === k).d + '（地圖可拖曳縮放）';
+    history.replaceState(null, '', '#' + k);
+  }
+  bar.addEventListener('click', e => { const b = e.target.closest('button'); if (b) apply(b.dataset.k); });
+  tog.addEventListener('click', () => { simple = !simple; apply('p4'); });
+  map.on('load', setup);
+  map.on('error', e => { if (!map.isStyleLoaded()) desc.textContent = '地圖載入失敗，請確認有網路後重新整理。'; });
+}
+</script>
+</body>
+</html>
