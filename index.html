@@ -116,7 +116,7 @@ try {
 <link rel="manifest" href="manifest.json">
 <title>Maptrip 行程紀錄</title>
 <!-- index.html 版本：app.js 會比對此值，偵測到舊版 index 就自動重新整理 -->
-<script>window.INDEX_VERSION = '1.1.505';</script>
+<script>window.INDEX_VERSION = '1.1.506';</script>
 <!-- v1.1.491：第三方函式庫改放自家網站 vendor/（同一個 github.io），外部 CDN 只當備援。
      血淚：2026-12-14 unpkg 連得上但「不回應」（不是斷線，onerror 不會觸發）→ 這個在 <head> 的
      樣式表擋住整頁繪製＝全白，25 秒看門狗重載又卡住＝無限重開（App 看起來像閃退）。 -->
@@ -232,7 +232,6 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
         '#gps-badge{top:56px!important}' +
         '#tile-toggle{top:56px!important}' +
         '#oneway-toggle{top:56px!important}' +
-        '#declutter-toggle{top:56px!important}' +
         // 預約滿版頁同病：reload 場次 viewport 已整體下移，標題列不可再套 safe-area（否則雙重下移＝頂端多一條空白）
         '.bk-overlay .bk-head{padding-top:8px!important}';
       document.head.appendChild(s);
@@ -319,6 +318,8 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
     <button data-menu="metro">🚇 捷運到站提醒</button>
     <button data-menu="flight">✈ 航班查詢</button>
     <button data-menu="glmap" id="glmap-menu-btn">🧪 新地圖引擎（Beta）</button>
+    <!-- v1.1.506 地圖精簡開關（原本在地圖上，使用者要收進設定；只在新地圖引擎顯示）：MaptripDeclutter -->
+    <button data-menu="declutter" id="declutter-menu-btn" style="display:none">🧹 地圖精簡：開</button>
     <button data-menu="autonav" id="autonav-menu-btn">🧭 跳轉 App：關</button>
   </div>
   <!-- 找客熱區／加油站／停車場／便利商店／搜尋地址 已整合到右下角 🔍 搜尋，這裡不再重複 -->
@@ -334,8 +335,6 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 <button id="tile-toggle">🛰 衛星</button>
 <!-- 單行道方向常駐切換鈕（衛星鈕右邊、同尺寸樣式）：onclick→MaptripOneway.toggle() -->
 <button id="oneway-toggle" onclick="toggleOnewayBtn()">➡️ 單行道</button>
-<!-- v1.1.505 地圖精簡/完整切換鈕（單行道右邊，只在向量地圖顯示）：MaptripDeclutter -->
-<button id="declutter-toggle" style="display:none">🧹 精簡</button>
 
 <!-- Solo Trip Bar：左右滑或按箭頭切換趟次 -->
 <div id="solo-bar" style="display:none">

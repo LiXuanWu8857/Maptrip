@@ -1,10 +1,10 @@
 // ===== 地圖「精簡/完整」切換（MaptripDeclutter，v1.1.505）=====
-// 12/27 使用者嫌行程中地圖太亂，選了「方案 4」：衛星、單行道旁加一顆鈕自己切。
+// 12/27 使用者嫌行程中地圖太亂，選了「方案 4」可切換；v1.1.506 起開關從地圖上收進「⚙️ 設定」選單。
 //   精簡＝① 捷運/火車圖示不互相重疊、站名與加油站名要放大才出現
 //         ② 路牌只留國道/快速/省道等級（motorway/trunk/primary）且間距加大
 //         ③ 小路名、地區名（label_other）、步道名要更放大才出現
 //   完整＝原本的樣子（v1.1.505 起本來就沒有停車場 P）。
-// 只在向量（MapLibre GL）引擎有效；標準地圖（Google 圖磚）鈕會藏起來。
+// 只在向量（MapLibre GL）引擎有效；標準地圖（Google 圖磚）設定裡的選項會藏起來。
 // 記在 localStorage 'maptrip_declutter'（'0'＝完整，其他＝精簡，預設精簡）。
 // 換樣式後 gl-compat 會重新呼叫 install(gl)，原值重新記一次。
 (function () {
@@ -83,43 +83,26 @@
     return true;
   }
 
+  // 設定（☰ → ⚙️ 設定）裡的選項文字；標準地圖（Google 圖磚）沒作用 → 藏起來
   function syncButton() {
-    var b = document.getElementById('declutter-toggle');
+    var b = document.getElementById('declutter-menu-btn');
     if (!b) return;
     if (!window.MAPTRIP_GL) { b.style.display = 'none'; return; }
     b.style.display = '';
-    var on = isOn();
-    b.classList.toggle('active', on);
-    b.textContent = on ? '🧹 精簡' : '🗺 完整';
-    b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    // 緊接單行道鈕右邊（各鈕寬度隨字型不同，用實際位置算）
-    var ow = document.getElementById('oneway-toggle');
-    if (ow && ow.getBoundingClientRect) {
-      var r = ow.getBoundingClientRect();
-      if (r && r.width) b.style.left = Math.round(r.right + 8) + 'px';
-    }
+    b.textContent = '🧹 地圖精簡：' + (isOn() ? '開' : '關');
   }
 
+  // 選單點「地圖精簡」→ app.js _dispatchMenu 呼叫
   function toggle() {
     var on = !isOn();
     _save(on);
     apply(_gl, on);
     syncButton();
+    try { if (typeof window.toast === 'function') window.toast(on ? '地圖精簡：開' : '地圖精簡：關（完整）'); } catch (e) {}
     return on;
   }
 
-  function init() {
-    var b = document.getElementById('declutter-toggle');
-    if (b && !b._mtBound) {
-      b._mtBound = true;
-      b.addEventListener('click', function () {
-        var on = toggle();
-        try { if (typeof window.toast === 'function') window.toast(on ? '地圖：精簡' : '地圖：完整'); } catch (e) {}
-      });
-    }
-    syncButton();
-    try { window.addEventListener('resize', syncButton); } catch (e) {}
-  }
+  function init() { syncButton(); }
 
   window.MaptripDeclutter = {
     isOn: isOn, install: install, apply: apply, toggle: toggle, init: init, syncButton: syncButton,

@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.505';
+const APP_VERSION  = '1.1.506';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -1016,6 +1016,7 @@ function _dispatchMenu(action) {
   else if (action === 'flight') { closeSheet(); if (window.MaptripFlight && MaptripFlight.openLookup) MaptripFlight.openLookup(); }
   else if (action === 'glmap') toggleGlEngine();
   else if (action === 'autonav') toggleAutoNav();
+  else if (action === 'declutter') { closeTopMenu(); if (window.MaptripDeclutter) MaptripDeclutter.toggle(); }   // v1.1.506 地圖精簡（設定裡）
   else if (action === 'reviewtoggle') { if (window.MaptripDesktop) MaptripDesktop.toggle(); }
 }
 window._dispatchMenu = _dispatchMenu;
@@ -2633,7 +2634,7 @@ function boot() {
   setTimeout(() => { if (!activeTrip) retrySnapBacklog(); }, 10000);
   // 單行道方向：上次開著就自動還原顯示（地圖穩定後），並同步常駐鈕的 .active 態
   setTimeout(() => { try { if (window.MaptripOneway) MaptripOneway.init(); _syncOnewayBtn(); } catch (_) {} }, 1800);
-  // 地圖精簡/完整鈕（v1.1.505，邏輯在 map-declutter.js）
+  // 設定裡的「地圖精簡」選項文字（v1.1.506，邏輯在 map-declutter.js）
   try { if (window.MaptripDeclutter) MaptripDeclutter.init(); } catch (_) {}
   // 預約：載入本機快取、更新 12h 紅點、啟動 App 內提醒輪詢
   try { if (window.MaptripBooking) MaptripBooking.init({ testMode: TEST_MODE_ON }); } catch (_) {}

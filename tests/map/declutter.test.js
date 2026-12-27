@@ -1,4 +1,4 @@
-// 地圖「精簡/完整」切換（v1.1.505，方案 4）：MaptripDeclutter。
+// 地圖「精簡/完整」切換（v1.1.505 方案 4；v1.1.506 開關收進 ⚙️ 設定）：MaptripDeclutter。
 //   用法：node tests/map/declutter.test.js <repo 路徑>   （不需要模擬器/瀏覽器）
 //   載入真的 js/map-declutter.js 與 js/transit.js，MapLibre GL 與 DOM 用假的。
 const fs = require('fs'), vm = require('vm'), path = require('path');
@@ -38,7 +38,7 @@ function env(stored) {
   const toasts = [];
   const win = { MAPTRIP_GL: true, addEventListener() {}, toast: m => toasts.push(m) };
   const ctx2d = new Proxy({}, { get: (t, k) => k === 'getImageData' ? (() => ({})) : (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
-  const document = { getElementById: id => id === 'declutter-toggle' ? btn : id === 'oneway-toggle' ? ow : null,
+  const document = { getElementById: id => id === 'declutter-menu-btn' ? btn : id === 'oneway-toggle' ? ow : null,
     createElement: () => ({ getContext: () => ctx2d }) };
   const localStorage = { getItem: k => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } };
   const ctx = { window: win, document, localStorage };
@@ -61,21 +61,20 @@ console.log('① 預設＝精簡');
   ok(J(f).includes('"motorway","trunk","primary"') && J(f).includes('["has","ref"]'), '路牌只留國道/快速/省道等級，原篩選保留');
   ok(gl.L['maptrip-tw-shields'].layout['symbol-spacing'] === 600, '路牌間距 600');
   ok(gl.L['mt-airport-icon'].minzoom === 8, '機場不受影響');
-  ok(e.btn.style.display === '' && e.btn.textContent === '🧹 精簡' && e.btn._cls.has('active'), '鈕顯示「精簡」藍底');
-  ok(e.btn.style.left === '176px', '鈕放在單行道鈕右邊 8px');
+  ok(e.btn.style.display === '' && e.btn.textContent === '🧹 地圖精簡：開', '設定裡顯示「地圖精簡：開」');
 
-  console.log('② 按一下＝完整（全部還原）');
-  e.btn._click();
+  console.log('② 設定裡點一下＝完整（全部還原）');
+  e.win.MaptripDeclutter.toggle();
   ok(e.mem.maptrip_declutter === '0', '記住「完整」');
   ok(gl.L['mt-metro-icon'].layout['icon-allow-overlap'] === true, '捷運圖示還原可重疊');
   ok(gl.L['mt-metro-lbl'].minzoom === 12.5 && gl.L['mt-fuel-lbl'].minzoom === 15, '站名/加油站名還原原本縮放');
   ok(gl.L['highway-name-minor'].minzoom === 15 && gl.L['label_other'].minzoom === 8 && gl.L['highway-name-path'].minzoom === 15.5, 'Positron 標籤還原');
   ok(J(gl.L['maptrip-tw-shields'].filter) === J(['all', ['has', 'ref']]) && gl.L['maptrip-tw-shields'].layout['symbol-spacing'] === 300, '路牌篩選與間距還原');
-  ok(e.btn.textContent === '🗺 完整' && !e.btn._cls.has('active'), '鈕顯示「完整」');
-  ok(e.toasts[0] === '地圖：完整', '提示「地圖：完整」');
+  ok(e.btn.textContent === '🧹 地圖精簡：關', '設定裡顯示「地圖精簡：關」');
+  ok(e.toasts[0] === '地圖精簡：關（完整）', '提示「地圖精簡：關（完整）」');
 
-  console.log('③ 再按＝精簡');
-  e.btn._click();
+  console.log('③ 再點＝精簡');
+  e.win.MaptripDeclutter.toggle();
   ok(gl.L['mt-train-lbl'].minzoom === 16.3 && gl.L['maptrip-tw-shields'].layout['symbol-spacing'] === 600, '再次精簡');
 }
 
@@ -92,11 +91,11 @@ console.log('④ 存過「完整」：換樣式重裝也照記憶');
   ok(gl2.L['label_other'].minzoom === 8, '新樣式切回完整用的是新樣式的原值');
 }
 
-console.log('⑤ 標準地圖（非向量）：鈕藏起來、不出錯');
+console.log('⑤ 標準地圖（非向量）：設定裡的選項藏起來、不出錯');
 {
   const e = env(null); e.win.MAPTRIP_GL = false;
   e.win.MaptripDeclutter.init();
-  ok(e.btn.style.display === 'none', '鈕不顯示');
+  ok(e.btn.style.display === 'none', '選項不顯示');
   let threw = false; try { e.win.MaptripDeclutter.toggle(); } catch (_) { threw = true; }
   ok(!threw, '沒有地圖時切換不出錯');
 }
@@ -106,10 +105,13 @@ console.log('⑥ 接線');
   const idx = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
   const glc = fs.readFileSync(path.join(REPO, 'js/gl-compat.js'), 'utf8');
   const app = fs.readFileSync(path.join(REPO, 'js/app.js'), 'utf8');
-  ok(/id="declutter-toggle"/.test(idx), 'index.html 有鈕');
+  const grp = idx.slice(idx.indexOf('id="menu-settings-group"'), idx.indexOf('</div>', idx.indexOf('id="menu-settings-group"')));
+  ok(/data-menu="declutter" id="declutter-menu-btn"/.test(grp), '選項在 ⚙️ 設定群組裡');
+  ok(!/declutter-toggle/.test(idx) && !/declutter-toggle/.test(fs.readFileSync(path.join(REPO, 'css/style.css'), 'utf8')), '地圖上的浮動鈕已拿掉（HTML/CSS 都沒有）');
   ok(idx.indexOf('js/map-declutter.js') > idx.indexOf('js/transit.js'), 'map-declutter.js 在 transit.js 之後載入');
   ok((glc.match(/MaptripDeclutter\.install\(self\.gl\)/g) || []).length === 2, 'gl-compat 兩個就緒路徑都會 install');
   ok(/MaptripDeclutter\.init\(\)/.test(app), 'app.js 開機 init');
+  ok(/action === 'declutter'\) \{ closeTopMenu\(\); if \(window\.MaptripDeclutter\) MaptripDeclutter\.toggle\(\)/.test(app), '選單派發 declutter → toggle 並關選單');
 }
 
 console.log(`\n${pass} 通過，${fail} 失敗`);
