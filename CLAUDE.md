@@ -1,12 +1,14 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.504**（2026-12-26）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.505**（2026-12-27）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
 
 - **Capacitor 6 hybrid App**：iOS 原生殼（WKWebView）遠端載入 GitHub Pages 網頁
   `https://lixuanwu8857.github.io/Maptrip/`。改網頁 code 不用重新打包 App。
+  - **v1.1.505 地圖拿掉停車場藍 P（12/27 使用者嫌地圖太亂）**：`js/transit.js` 移除 mt-parking 圖層與圖示，捷運/火車/機場/加油站照舊；
+    選單「停車場」搜尋（nearby.js）不受影響。標準地圖（Google 圖磚）的停車場不動。測試 `tests/map/transit-no-parking.test.js`（12 項，舊版 5 項失敗）。
   - **v1.1.503 Firestore SDK 壞掉時的備用上傳（12/26 21:29 血淚）**：SDK 出現「INTERNAL ASSERTION FAILED: Unexpected state」後
     所有讀寫都失敗（不重開不會好），當天 11 趟上不去（都在保險箱）。新模組 `js/firestore-rest.js`（MaptripRest）用 Firestore REST API
     ＋登入權杖：GET→聯集→PATCH（帶 updateTime/exists=false 前提，被搶先改就重讀，等同交易），規則照樣把關。`sync.js uploadDay`：

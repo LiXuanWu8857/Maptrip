@@ -563,7 +563,7 @@
       // 成功載入 → 清掉「最近失敗」與「重載計數」，回到健康狀態
       try { localStorage.removeItem('mt_glfail'); localStorage.removeItem('mt_rl'); } catch (e) {}
       try { installTwShields(self.gl); } catch (e) {}   // 台灣公路盾牌
-      try { if (window.MaptripTransit) MaptripTransit.install(self.gl, window.MaptripNav && MaptripNav.open); } catch (e) {}  // 車站/機場/加油站/停車場 + 點擊導航
+      try { if (window.MaptripTransit) MaptripTransit.install(self.gl, window.MaptripNav && MaptripNav.open); } catch (e) {}  // 車站/機場/加油站 + 點擊導航
       trimStyleMemory(self.gl);                          // 隱藏 3D 建築省記憶體
       var q = self._queue; self._queue = [];
       q.forEach(function (fn) { try { fn(); } catch (e) {} });

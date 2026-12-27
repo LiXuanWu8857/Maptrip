@@ -1,10 +1,11 @@
-// ===== 大眾運輸/加油站/停車場圖層（MaptripTransit）=====
+// ===== 大眾運輸/加油站圖層（MaptripTransit）=====
 // 向量（MapLibre GL）專屬：Positron 底圖很乾淨、預設不畫 POI，這裡把「開車有用」的幾類
 // 從同一份 OpenMapTiles 向量圖磚（poi / aerodrome_label 圖層）挑出來疊回去，並標名稱。
 //   捷運＝class=railway 且 subclass=subway → 方形 M
 //   火車＝class=railway 且非 subway（穩健：未知 subclass 一律歸火車）→ 圓形火車
 //   機場＝aerodrome_label ＋ poi class=aerodrome → 飛機
-//   加油站＝class=fuel → 綠油槍　停車場＝class=parking → 藍 P
+//   加油站＝class=fuel → 綠油槍
+//   （v1.1.505 拿掉停車場藍 P：密度太高、地圖太亂；要找停車場用選單「停車場」搜尋）
 // 點任一個 → 呼叫 onNavigate(name, lat, lng)（接 MaptripNav 開導航選單）。
 // 做法比照台灣公路盾牌（gl-compat.js installTwShields）：canvas 即時畫圖示 addImage。
 (function () {
@@ -68,15 +69,7 @@
     x.moveTo(d * 0.54, d * 0.40); x.lineTo(d * 0.66, d * 0.40); x.lineTo(d * 0.66, d * 0.60); x.stroke();
     return _img(c);
   }
-  function drawParking() {                      // 藍底圓角方 + 白 P
-    var s = 20, c = _cv(s), x = c.getContext('2d'), d = s * P, p = 2 * P;
-    x.fillStyle = '#1a56b0'; _rr(x, p, p, d - 2 * p, d - 2 * p, 4 * P); x.fill();
-    x.lineWidth = 1.4 * P; x.strokeStyle = '#fff'; x.stroke();
-    x.fillStyle = '#fff'; x.font = 'bold ' + (12 * P) + 'px system-ui,-apple-system,Arial';
-    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('P', d / 2, d / 2 + 0.5 * P);
-    return _img(c);
-  }
-  var DRAW = { metro: drawMetro, train: drawTrain, airport: drawAirport, fuel: drawFuel, parking: drawParking };
+  var DRAW = { metro: drawMetro, train: drawTrain, airport: drawAirport, fuel: drawFuel };
 
   function _firstVectorSource(gl) {
     var s = ((gl.getStyle && gl.getStyle()) || {}).sources || {};
@@ -100,10 +93,7 @@
         color: '#6a1b9a', minI: 9, minL: 9, overlap: true },
       { id: 'mt-fuel', icon: 'fuel', srcLayer: 'poi',
         filter: ['==', ['get', 'class'], 'fuel'],
-        color: '#127a45', minI: 14, minL: 15, overlap: false },
-      { id: 'mt-parking', icon: 'parking', srcLayer: 'poi',
-        filter: ['==', ['get', 'class'], 'parking'],
-        color: '#0b57cf', minI: 14.5, minL: 15.5, overlap: false }
+        color: '#127a45', minI: 14, minL: 15, overlap: false }
     ];
   }
 
