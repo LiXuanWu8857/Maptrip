@@ -227,7 +227,19 @@
     save(b);
     if (_isListOpen()) _renderList();
   }
-  // 還原：把已完成的拉回未完成（有確認過就回 confirmed，否則 pending）
+  // 取消預約（v1.1.508）：狀態改 cancelled、記取消時間與原因（原因可空）。走 save()＝本機＋帳號備份＋雲端，
+  // 跟其他預約異動同一條路。原因一律寫字串（空也寫 ''）：雲端是 merge 寫入，刪欄位不會清掉雲端舊原因。
+  var CANCEL_REASON_MAX = 200;
+  function cancel(id, reason) {
+    var b = get(id); if (!b) return null;
+    if (b.status === 'done') return null;                 // 已完成的不取消（先還原再說）
+    b.status = 'cancelled'; b.cancelledAt = Date.now();
+    b.cancelReason = String(reason == null ? '' : reason).replace(/\s+/g, ' ').trim().slice(0, CANCEL_REASON_MAX);
+    save(b);
+    if (_isListOpen()) _renderList();
+    return b;
+  }
+  // 還原：把已完成／已取消的拉回未完成（有確認過就回 confirmed，否則 pending）
   function reopen(id) {
     var b = get(id); if (!b) return;
     b.status = b.confirmedAt ? 'confirmed' : 'pending';
@@ -616,7 +628,8 @@
       (b.status === 'pending' ? '<button onclick="MaptripBooking.shareConfirm(\'' + b.id + '\')">📤 傳確認</button>' : '') +
       (canAct ? '<button class="bk-copy" onclick="MaptripBooking.copyReminder(\'' + b.id + '\')">📋 複製訊息</button>' : '') +
       (b.status === 'pending' ? '<button class="bk-ok" onclick="MaptripBooking.markConfirmed(\'' + b.id + '\')">✓ 標記已確認</button>' : '') +
-      ((canAct && !isRunningThis) ? '<button onclick="MaptripBooking.markDone(\'' + b.id + '\')">✓ 直接完成</button>' : '');
+      ((canAct && !isRunningThis) ? '<button onclick="MaptripBooking.markDone(\'' + b.id + '\')">✓ 直接完成</button>' : '') +
+      ((canAct && !isRunningThis) ? '<button class="bk-cancel" onclick="MaptripBooking.askCancel(\'' + b.id + '\')">✕ 取消</button>' : '');
     var secRow = secBtns ? '<div class="bk-acts bk-sec">' + secBtns + '</div>' : '';
     var btns = secRow + mainRow;
     var now = Date.now();
@@ -651,15 +664,34 @@
       '</div>';
   }
 
+  // 已取消的小方塊：時間＋客人＋取消原因（沒填就寫「未填原因」），↩ 還原
+  function _cancelMiniHtml(b) {
+    var t = new Date(b.pickupTime);
+    var md = (t.getMonth() + 1) + '/' + t.getDate();
+    var name = b.name || b.lineName || '';
+    var where = (b.pickup && b.pickup.text) ? b.pickup.text : '';
+    var who = [name, where].filter(Boolean).join(' · ');
+    var why = b.cancelReason ? _esc(b.cancelReason) : '<span class="bk-mini-nowhy">未填原因</span>';
+    return '<div class="bk-mini bk-mini-cancel" onclick="MaptripBooking.openForm(\'' + b.id + '\')">' +
+      '<span class="bk-mini-tick">✕</span>' +
+      '<span class="bk-mini-main"><span class="bk-mini-row"><span class="bk-mini-dt">' + md + ' ' + _fmtTime(b.pickupTime) + '</span>' +
+      '<span class="bk-mini-who">' + _esc(who) + '</span></span>' +
+      '<span class="bk-mini-why">取消原因：' + why + '</span></span>' +
+      '<button class="bk-mini-x" onclick="event.stopPropagation();MaptripBooking.reopen(\'' + b.id + '\')" title="還原">↩</button>' +
+      '</div>';
+  }
+
   function _renderList() {
     _ensureListDom();
     var body = document.getElementById('bk-list-body');
-    // 未完成（含 cancelled）走日期分組、由近至遠；已完成縮成小方塊、排最下面、由遠至近
-    var active = _list.filter(function (b) { return b && b.status !== 'done'; });
+    // 未完成走日期分組、由近至遠；已取消、已完成各自縮成小方塊排在下面（取消＝新到舊、完成＝舊到新）
+    var active = _list.filter(function (b) { return b && b.status !== 'done' && b.status !== 'cancelled'; });
+    var cancelled = _list.filter(function (b) { return b && b.status === 'cancelled'; })
+                         .sort(function (a, b) { return b.pickupTime - a.pickupTime; });
     var done = _list.filter(function (b) { return b && b.status === 'done'; })
                     .sort(function (a, b) { return a.pickupTime - b.pickupTime; });
     var groups = _byDay(active, Date.now());
-    if (!groups.length && !done.length) { body.innerHTML = '<div class="bk-empty">目前沒有預約<br>點右下角「＋ 新增預約」開始</div>'; return; }
+    if (!groups.length && !done.length && !cancelled.length) { body.innerHTML = '<div class="bk-empty">目前沒有預約<br>點右下角「＋ 新增預約」開始</div>'; return; }
     var activeId = _activeIdNow();   // 目前跑車中且綁定的預約 id（精準或 ±20 分後備）
     var html = groups.map(function (g) {
       var collapsed = !g.isToday && _collapsed[g.day];
@@ -669,6 +701,10 @@
       var cards = collapsed ? '' : g.items.map(function (b) { return _cardHtml(b, activeId); }).join('');
       return '<div class="bk-group">' + head + cards + '</div>';
     }).join('');
+    if (cancelled.length) {
+      html += '<div class="bk-done-sec bk-cancel-sec"><div class="bk-done-head">✕ 已取消（' + cancelled.length + '）</div>' +
+        cancelled.map(_cancelMiniHtml).join('') + '</div>';
+    }
     if (done.length) {
       html += '<div class="bk-done-sec"><div class="bk-done-head">🏁 已完成（' + done.length + '）</div>' +
         done.map(_doneMiniHtml).join('') + '</div>';
@@ -1044,6 +1080,7 @@
   global.MaptripBooking = {
     init: init, open: open, close: close, openForm: openForm, closeForm: closeForm,
     save: save, remove: remove, markConfirmed: markConfirmed, markDone: markDone, reopen: reopen, clear: clear, set: set,
+    cancel: cancel, askCancel: function (id) { if (global.MaptripBookingCancel) MaptripBookingCancel.open(id); else cancel(id, ''); },
     all: all, get: get, byDay: byDay, upcomingCount: upcomingCount,
     navigate: navigate, call: call, shareConfirm: shareConfirm, copyReminder: copyReminder, toggleDay: toggleDay,
     openFromMap: openFromMap, startFromMap: startFromMap, startFromList: startFromList,
@@ -1055,7 +1092,7 @@
     _byDay: _byDay, _upcomingCount: _upcomingCount, _dueReminders: _dueReminders, _alertText: _alertText,
     _dueOnMap: _dueOnMap, _onmapCountdown: _onmapCountdown,
     _navUrl: _navUrl, _statusMeta: _statusMeta, _dayKey: _dayKey, _fmtLead: _fmtLead, _destsOf: _destsOf,
-    _cardHtml: _cardHtml, _pickActiveId: _pickActiveId, _reminderText: _reminderText, DEFAULT_REMINDERS: DEFAULT_REMINDERS, _stopsLines: _stopsLines
+    _cardHtml: _cardHtml, _cancelMiniHtml: _cancelMiniHtml, _renderList: _renderList, _pickActiveId: _pickActiveId, _reminderText: _reminderText, DEFAULT_REMINDERS: DEFAULT_REMINDERS, _stopsLines: _stopsLines
   };
 
 })(typeof window !== 'undefined' ? window : globalThis);

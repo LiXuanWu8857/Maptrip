@@ -536,6 +536,25 @@ html, body {
 .bk-mini-dt { flex: none; font-size: 0.8rem; color: #5f6368; font-variant-numeric: tabular-nums; }
 .bk-mini-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.84rem; color: #3c4043; }
 .bk-mini-x { flex: none; border: none; background: #f1f3f4; color: #5f6368; border-radius: 8px; padding: 4px 9px; font-size: 0.85rem; cursor: pointer; font-family: inherit; }
+/* v1.1.508 預約取消：卡片「✕ 取消」鈕、已取消區（顯示原因）、取消對話框 */
+.bk-acts button.bk-cancel { color: #d93025; }
+.bk-mini-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bk-mini-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bk-mini-why { font-size: 0.76rem; color: #d93025; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-mini-nowhy { color: #9aa0a6; }
+.bk-mini-cancel .bk-mini-tick { color: #d93025; font-weight: 700; }
+.bk-cx-ov { position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,0.4); display: none; align-items: flex-end; justify-content: center; }
+.bk-cx-sheet { width: 100%; max-width: 520px; background: #fff; border-radius: 16px 16px 0 0; padding: 16px 16px calc(env(safe-area-inset-bottom, 0px) + 16px); box-shadow: 0 -4px 20px rgba(0,0,0,0.18); }
+.bk-cx-title { font-size: 1.02rem; font-weight: 700; color: #202124; margin-bottom: 8px; }
+.bk-cx-sum { font-size: 0.86rem; color: #3c4043; line-height: 1.5; margin-bottom: 6px; }
+.bk-cx-sum span { color: #5f6368; }
+.bk-cx-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.bk-cx-quick button { border: 1px solid rgba(0,0,0,0.12); background: #f6f7f9; color: #3c4043; border-radius: 16px; padding: 6px 10px; font-size: 0.8rem; font-family: inherit; cursor: pointer; }
+.bk-cx-sheet textarea { width: 100%; box-sizing: border-box; }
+.bk-cx-acts { display: flex; gap: 10px; margin-top: 12px; }
+.bk-cx-acts button { flex: 1; padding: 12px; border-radius: 12px; font-size: 0.92rem; font-weight: 700; font-family: inherit; cursor: pointer; }
+.bk-cx-back { border: 1px solid rgba(0,0,0,0.12); background: #fff; color: #3c4043; }
+.bk-cx-ok { border: none; background: #d93025; color: #fff; }
 
 /* 表單 */
 .bk-lbl { display: block; font-size: 0.8rem; color: #5f6368; margin: 12px 2px 5px; font-weight: 600; }
@@ -647,6 +666,13 @@ textarea.bk-in { resize: vertical; }
   .bk-mini { background: #1e1e1e; border-color: rgba(255,255,255,0.07); }
   .bk-mini-who { color: #c7ccd1; }
   .bk-mini-x { background: #2a2a2a; color: #9aa0a6; }
+  .bk-acts button.bk-cancel { color: #f28b82; }
+  .bk-mini-why, .bk-mini-cancel .bk-mini-tick { color: #f28b82; }
+  .bk-cx-sheet { background: #1e1e1e; }
+  .bk-cx-title { color: #e8eaed; }
+  .bk-cx-sum { color: #c7ccd1; } .bk-cx-sum span { color: #9aa0a6; }
+  .bk-cx-quick button { background: #2a2a2a; color: #c7ccd1; border-color: rgba(255,255,255,0.12); }
+  .bk-cx-back { background: #262626; color: #c7ccd1; border-color: rgba(255,255,255,0.12); }
   .bk-in { background: #1e1e1e; color: #e8eaed; border-color: rgba(255,255,255,0.15); }
   .bk-lbl { color: #9aa0a6; }
 }

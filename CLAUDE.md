@@ -1,12 +1,17 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.507**（2026-12-27）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.508**（2026-12-30）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
 
 - **Capacitor 6 hybrid App**：iOS 原生殼（WKWebView）遠端載入 GitHub Pages 網頁
   `https://lixuanwu8857.github.io/Maptrip/`。改網頁 code 不用重新打包 App。
+  - **v1.1.508 預約可取消＋取消原因（使用者要求，原因非必填）**：預約卡片次要列加「✕ 取消」（跟直接完成一樣，跑這筆中隱藏）→
+    新模組 `js/booking-cancel.js`（MaptripBookingCancel）底部彈窗：顯示時間/客人/上車點、快速原因（客人臨時取消/改期/聯絡不上/已改派他人）＋自由輸入（最多 200 字）。
+    `MaptripBooking.cancel(id, reason)`：status=cancelled、cancelledAt、cancelReason（一律寫字串，空也寫 ''，因雲端 merge 寫入刪欄位清不掉舊值），走 `save()`＝本機＋帳號備份＋雲端。
+    清單：已取消不再混在日期分組，改在「✕ 已取消（N）」區（新到舊、顯示原因或「未填原因」、↩ 還原＝`reopen`），排在「已完成」上面。已完成的不能取消。
+    測試 `tests/booking/cancel.test.js`（29 項，免模擬器）。
   - **v1.1.507 不再開 Firestore 離線快取＋支出寫入/刪除也走 REST（12/26 23:44 新增支出又跳 INTERNAL ASSERTION）**：
     拿掉了 v1.1.503 的重開連線後 SDK 還是壞第二次 → 懷疑 SDK 自己的 IndexedDB 離線快取（WebView 儲存被清/換過後）壞掉。
     `sync.js init` 不再 `enablePersistence`（`window.__MT_FS_PERSIST` 才開）；離線重送改由 outbox＋保險箱負責；首個 days 快照若是空的快取快照就略過（等伺服器）。
