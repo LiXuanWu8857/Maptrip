@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Maptrip 預約取消預覽（v1.1.508）</title>
+<link rel="stylesheet" href="../css/style.css">
+<style>
+  #pv-bar{position:fixed;left:0;right:0;bottom:0;z-index:80;background:#202124;color:#fff;font:13px/1.45 -apple-system,"PingFang TC",system-ui,sans-serif;
+    padding:8px 12px calc(env(safe-area-inset-bottom,0px) + 8px);display:flex;gap:8px;align-items:center}
+  #pv-bar span{flex:1}
+  #pv-bar button{border:0;border-radius:10px;padding:7px 10px;background:#3c4043;color:#fff;font:inherit}
+  #bk-list .bk-fab-add{bottom:calc(env(safe-area-inset-bottom,0px) + 64px)}
+</style>
+</head>
+<body>
+<div class="toast" id="toast"></div>
+<div id="pv-bar"><span>預覽（假資料，不會存到你的帳號）：按卡片上的「✕ 取消」試試</span>
+  <button onclick="pvReset()">重來</button><button onclick="MaptripBooking.open()">打開預約</button></div>
+<script>
+  window.toast = function (m) { var t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); setTimeout(function () { t.classList.remove('show'); }, 2400); };
+  try { localStorage.removeItem('maptrip_bookings'); } catch (_) {}
+</script>
+<script src="../js/booking.js"></script>
+<script src="../js/booking-cancel.js"></script>
+<script>
+  function pvReset() {
+    MaptripBooking.clear();
+    var d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1); var T = +d, H = 3600000, D = 86400000;
+    var S = function (o) { return MaptripBooking.save(o); };
+    S({ id: 'p1', pickupTime: T, name: '陳小姐', phone: '0912345678', status: 'confirmed', confirmedAt: Date.now() - 600000, reminders: [60, 1440],
+        pickup: { text: '蘆洲光榮路120巷8弄65號' }, dests: [{ text: '重慶南路一段10號' }] });
+    S({ id: 'p2', pickupTime: T + D + 2 * H, name: '林先生', phone: '0987654321', status: 'pending', reminders: [60],
+        pickup: { text: '中山北路二段50號' }, dests: [{ text: '桃園機場第二航廈' }] });
+    S({ id: 'p3', pickupTime: T + 2 * D, name: '王小姐', status: 'confirmed', confirmedAt: Date.now(), pickup: { text: '民生東路三段100號' } });
+    MaptripBooking.cancel('p3', '客人改期');
+    S({ id: 'p4', pickupTime: T + 3 * D, name: '張先生', status: 'pending', pickup: { text: '信義路五段7號' } });
+    MaptripBooking.cancel('p4', '');
+    S({ id: 'p5', pickupTime: T - 5 * D, name: '廖小姐', status: 'done', doneAt: Date.now(), pickup: { text: '成州六路15號' } });
+    S({ id: 'p6', pickupTime: T - 3 * D, name: '劉先生', status: 'done', doneAt: Date.now(), pickup: { text: '新北大道四段55號' } });
+    MaptripBooking.open();
+  }
+  pvReset();
+</script>
+</body>
+</html>
