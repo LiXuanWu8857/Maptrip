@@ -188,7 +188,9 @@
     var authBad = _cfg && _cfg.authErr && _cfg.authErr();
     s += !i.signedIn ? '，登入後自動上傳' : authBad ? '。<b>登入已失效（' + String(authBad).replace(/[&<>"']/g, '') + '），請登出再登入一次</b>' : '，會一直自動重試';
     if (i.lastErr) s += '<br>最近錯誤：' + String(i.lastErr).replace(/[&<>"']/g, '');
-    return '<br><span class="sync-hint">' + s + ' <a href="#" onclick="MaptripOutbox.kick(\'manual\');return false">立即重試</a></span>';
+    // v1.1.509：「立即重試」改成按鈕，按下後按鈕本身變進度條（MaptripMotion 看 data-mt-progress="upload"）
+    return '<br><span class="sync-hint">' + s + '</span>' +
+      '<button type="button" class="sync-out" data-mt-progress="upload" data-mt-busy="上傳中…" onclick="MaptripOutbox.kick(\'manual\')">☁️ 立即上傳</button>';
   }
 
   try {

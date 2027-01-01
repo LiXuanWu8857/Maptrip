@@ -1,12 +1,21 @@
 # Maptrip — 專案交接文件
 
-**目前版本：v1.1.508**（2026-12-30）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
+**目前版本：v1.1.509**（2027-01-01）。使用者是台灣的計程車司機（繁體中文、台灣用語，例如「動態島」不是「靈動島」、「螢幕鎖定」不是「鎖屏」）。溝通原則：「科學一點」——先重現、量測、用測試驗證，不要用猜的。
 注意：這支專案可能有多個 session 並行開發，push 前務必 `git fetch` 並 fast-forward/rebase 到最新（v245 找客熱區、v246 GPS 飄移群清理、v253 找客熱區崩潰修復、v254 每小時收入都由不同 session 加入）。**詳細並行開發規則見文末「慣例」。**
 
 ## 架構
 
 - **Capacitor 6 hybrid App**：iOS 原生殼（WKWebView）遠端載入 GitHub Pages 網頁
   `https://lixuanwu8857.github.io/Maptrip/`。改網頁 code 不用重新打包 App。
+  - **v1.1.509 UI 動畫 6 項（使用者看 FB「10 High Craft Transitions」影片挑的）**：新模組 `js/ui-motion.js`（MaptripMotion，自帶 CSS）。
+    ① 長按確認：`#arrive-btn`（已抵達＝結束行程）、預約卡片 `.bk-acts button.bk-cancel` 要按住 1 秒（底色填滿＋小圈圈），capture 階段擋掉沒按滿的 click，
+    按滿才 `el.click()` 走原本 onclick；手指移動 >12px（在捲動）取消；短按跳 toast 提示。動態島/URL 結束不受影響。
+    ② 按鈕變進度條：`MaptripMotion.progress(btn)`；同步面板「⬇️ 匯出備份」、`cloud-outbox panelHtml` 的「☁️ 立即上傳」（原「立即重試」連結改按鈕，`data-mt-progress="upload"`，看 `MaptripOutbox.info().days` 剩幾天）。
+    ③ 骨架畫面：`MaptripMotion.handoff(el, fn)`——`showHistory` 改成先顯示面板＋骨架、下一幀才 `renderHistorySheet`；`finance.open` 同理（只有打開那次，切期間不變）。
+    ④ 開關壓扁回彈：autonav 設定 `.mt-an .sw`（點了整個重畫 → 找同 data-master/data-app 的新按鈕播 keyframes）。
+    ⑤ 膠囊滑動：收支報表 `.fin-pseg`、`.fin-tabs` 插 `.mt-pill`，MutationObserver 看 class 變化移動。
+    ⑥ 選單從按鈕長出來：`#top-menu` display 變 block 時從 ☰ 位置用 clip-path 展開（不改 getBoundingClientRect，`_menuHitBtn` 座標判斷不受影響）。
+    全部尊重 prefers-reduced-motion。預覽頁在分支 claude/ui-motion-preview（preview/ui-motion-preview.html）。
   - **v1.1.508 預約可取消＋取消原因（使用者要求，原因非必填）**：預約卡片次要列加「✕ 取消」（跟直接完成一樣，跑這筆中隱藏）→
     新模組 `js/booking-cancel.js`（MaptripBookingCancel）底部彈窗：顯示時間/客人/上車點、快速原因（客人臨時取消/改期/聯絡不上/已改派他人）＋自由輸入（最多 200 字）。
     `MaptripBooking.cancel(id, reason)`：status=cancelled、cancelledAt、cancelReason（一律寫字串，空也寫 ''，因雲端 merge 寫入刪欄位清不掉舊值），走 `save()`＝本機＋帳號備份＋雲端。

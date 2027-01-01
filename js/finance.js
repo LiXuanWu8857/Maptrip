@@ -912,7 +912,9 @@
     fs.classList.add('show');
     var ov = document.getElementById('sheet-overlay');
     if (ov) { ov.style.display = 'block'; ov.onclick = close; }
-    render();
+    // v1.1.509 骨架畫面：先出灰色骨架、下一幀畫好再淡入（MaptripMotion）
+    if (window.MaptripMotion) window.MaptripMotion.handoff(document.getElementById('finance-body'), render, 'report');
+    else render();
   }
   function close() {
     var s = document.getElementById('finance-sheet'); if (s) s.classList.remove('show');

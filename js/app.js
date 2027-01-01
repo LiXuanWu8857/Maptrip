@@ -1,4 +1,4 @@
-const APP_VERSION  = '1.1.508';
+const APP_VERSION  = '1.1.509';
 const TEST_MODE_ON = new URLSearchParams(location.search).has('test');
 const STORAGE_KEY = TEST_MODE_ON ? 'maptrip_test_v1' : 'maptrip_v1';
 // 行程儲存讀寫一律走 TripStore（IndexedDB，見 js/store.js）：
@@ -1719,9 +1719,11 @@ function confirmClearDay() {
 function showHistory() {
   var hs = document.getElementById('history-sheet');
   if (window.MaptripSheetDrag) MaptripSheetDrag.reset(hs);   // 回預設高度（清上次拖曳/展開）
-  renderHistorySheet();
   hs.style.display = 'flex';
   document.getElementById('sheet-overlay').style.display = 'block';
+  // v1.1.509 骨架畫面：先打開面板放灰色骨架，下一幀畫好清單再淡入（MaptripMotion）
+  if (window.MaptripMotion) MaptripMotion.handoff(document.getElementById('history-body'), renderHistorySheet, 'list');
+  else renderHistorySheet();
 }
 function closeHistory() {
   document.getElementById('history-sheet').style.display = 'none';

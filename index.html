@@ -116,7 +116,7 @@ try {
 <link rel="manifest" href="manifest.json">
 <title>Maptrip 行程紀錄</title>
 <!-- index.html 版本：app.js 會比對此值，偵測到舊版 index 就自動重新整理 -->
-<script>window.INDEX_VERSION = '1.1.508';</script>
+<script>window.INDEX_VERSION = '1.1.509';</script>
 <!-- v1.1.491：第三方函式庫改放自家網站 vendor/（同一個 github.io），外部 CDN 只當備援。
      血淚：2026-12-14 unpkg 連得上但「不回應」（不是斷線，onerror 不會觸發）→ 這個在 <head> 的
      樣式表擋住整頁繪製＝全白，25 秒看門狗重載又卡住＝無限重開（App 看起來像閃退）。 -->
@@ -628,6 +628,8 @@ if (typeof firebase === 'undefined' || !firebase.auth || !firebase.firestore) {
 <script>document.write('<scr' + 'ipt src="js/row-tap.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 <!-- 行程列向左滑顯示動作（編輯/截圖/刪除）iPhone 式 -->
 <script>document.write('<scr' + 'ipt src="js/row-swipe.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
+<!-- v1.1.509 UI 動畫（長按確認／按鈕變進度條／骨架畫面／開關回彈／膠囊滑動／選單從按鈕展開）：MaptripMotion -->
+<script>document.write('<scr' + 'ipt src="js/ui-motion.js?v=' + window.INDEX_VERSION + '"></scr' + 'ipt>');</script>
 
 <!-- Leaflet 多 CDN 備援載入：冷開機時某個 CDN 載入失敗會自動換下一個，
      全部失敗才自動重載一次（避免「第一次開地圖掛掉、要按重置」）。 -->
