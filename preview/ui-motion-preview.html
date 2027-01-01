@@ -70,7 +70,9 @@
   <div class="pv-card"><b>② 按鈕變進度條</b><small>雲端同步面板：「☁️ 立即上傳」（假的 3 天待上傳）、「⬇️ 匯出備份」。</small>
     <button class="go" onclick="openSync()">打開雲端同步</button></div>
   <div class="pv-card"><b>③ 骨架畫面</b><small>先出灰色格子（歷史紀錄的格子跟清單本來的排版一樣），畫好淡入。</small>
-    <button class="go" onclick="showHistory()">打開歷史紀錄</button> <button class="go" onclick="openFinance()">打開收支報表</button></div>
+    <button class="go" onclick="showHistory()">打開歷史紀錄</button> <button class="go" onclick="openFinance()">打開收支報表</button>
+    <small style="margin-top:8px">真的速度骨架只出現一下下。想看清楚骨架長怎樣：</small>
+    <button class="go" style="background:#5f6368" onclick="pvSlow=1500;showHistory()">放慢看歷史骨架</button> <button class="go" style="background:#5f6368" onclick="pvSlow=1500;openFinance()">放慢看報表骨架</button></div>
   <div class="pv-card"><b>④ 開關壓扁回彈</b><small>「跳轉 App」設定裡的綠色開關，圓鈕滑過去時會拉長再彈回。</small>
     <button class="go" onclick="MaptripAutoNav.openSettings()">打開跳轉 App 設定</button></div>
   <div class="pv-card"><b>⑤ 膠囊滑動</b><small>收支報表上面的「日/週/月/季/年」和「收支/分析」，藍色底滑過去。</small>
@@ -155,12 +157,15 @@
     }
     document.getElementById('history-body').innerHTML = h;
   }
+  // 「放慢看骨架」：只在預覽用，讓骨架停 1.5 秒再畫
+  var pvSlow = 0;
+  function pvLater(fn) { var ms = pvSlow; pvSlow = 0; return ms ? function () { var el = this; setTimeout(fn, ms); } : fn; }
   // 跟 v1.1.509 app.js 的 showHistory 一樣：先打開＋骨架，下一幀才畫
   function showHistory() {
     closeAll();
     document.getElementById('history-sheet').style.display = 'flex';
     document.getElementById('sheet-overlay').style.display = 'block';
-    if (window.MaptripMotion) MaptripMotion.handoff(document.getElementById('history-body'), renderHistorySheet, 'history');
+    if (window.MaptripMotion) MaptripMotion.handoff(document.getElementById('history-body'), pvLater(renderHistorySheet), 'history');
     else renderHistorySheet();
   }
   var _pvP = 'month', _pvV = 'io';
@@ -182,7 +187,7 @@
     closeAll();
     document.getElementById('finance-sheet').classList.add('show');
     document.getElementById('sheet-overlay').style.display = 'block';
-    if (window.MaptripMotion) MaptripMotion.handoff(document.getElementById('finance-body'), pvRender, 'report');
+    if (window.MaptripMotion) MaptripMotion.handoff(document.getElementById('finance-body'), pvLater(pvRender), 'report');
     else pvRender();
   }
   function openSync() {
@@ -202,7 +207,7 @@
   (function () {
     MaptripBooking.clear();
     var d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1); var T = +d, H = 3600000, D = 86400000;
-    MaptripBooking.save({ id: 'p1', pickupTime: T, name: '陳小姐', phone: '0912345678', status: 'confirmed', confirmedAt: Date.now() - 600000, reminders: [60],
+    MaptripBooking.save({ id: 'p1', pickupTime: T + 3 * H, name: '陳小姐', phone: '0912345678', status: 'confirmed', confirmedAt: Date.now() - 600000, reminders: [60],
       pickup: { text: '蘆洲光榮路120巷8弄65號' }, dests: [{ text: '重慶南路一段10號' }] });
     MaptripBooking.save({ id: 'p2', pickupTime: T + D + 2 * H, name: '林先生', phone: '0987654321', status: 'pending', reminders: [60],
       pickup: { text: '中山北路二段50號' }, dests: [{ text: '桃園機場第二航廈' }] });
