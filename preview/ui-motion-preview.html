@@ -65,11 +65,11 @@
 <div id="pv-main">
   <div class="pv-card"><b>① 長按確認：結束行程</b><small>「已抵達 ✓」要按住 1 秒，底色填滿、小圈圈跑完才結束。輕點只會提示。</small>
     <button class="go" onclick="pvStartTrip()">開始一趟（假的）</button></div>
-  <div class="pv-card"><b>① 長按確認：取消預約</b><small>預約卡片第二排最右邊的「✕ 取消」（可往左滑）按住 1 秒才會打開取消視窗。</small>
+  <div class="pv-card"><b>① 長按確認：取消預約</b><small>按卡片上的「✕ 取消」（第二排最右邊，可往左滑）打開取消視窗，填好原因後「確定取消」要按住 1 秒。</small>
     <button class="go" onclick="MaptripBooking.open()">打開預約</button></div>
   <div class="pv-card"><b>② 按鈕變進度條</b><small>雲端同步面板：「☁️ 立即上傳」（假的 3 天待上傳）、「⬇️ 匯出備份」。</small>
     <button class="go" onclick="openSync()">打開雲端同步</button></div>
-  <div class="pv-card"><b>③ 骨架畫面</b><small>先出灰色格子，清單畫好淡入。這裡故意放 400 天假資料，看得比較清楚。</small>
+  <div class="pv-card"><b>③ 骨架畫面</b><small>先出灰色格子（歷史紀錄的格子跟清單本來的排版一樣），畫好淡入。</small>
     <button class="go" onclick="showHistory()">打開歷史紀錄</button> <button class="go" onclick="openFinance()">打開收支報表</button></div>
   <div class="pv-card"><b>④ 開關壓扁回彈</b><small>「跳轉 App」設定裡的綠色開關，圓鈕滑過去時會拉長再彈回。</small>
     <button class="go" onclick="MaptripAutoNav.openSettings()">打開跳轉 App 設定</button></div>
@@ -130,22 +130,37 @@
     document.getElementById('pv-sync').classList.remove('show');
     document.getElementById('sheet-overlay').style.display = 'none';
   }
-  // 歷史清單：400 天假資料（真的 App 是 renderHistorySheet，這裡只畫得像）
+  // 歷史清單：假資料，排版跟 App 的 renderHistorySheet 一樣（月份卡＋每日列，同樣的 class）
   function renderHistorySheet() {
-    var h = '', d = new Date(2027, 0, 1);
+    var h = '<div id="trash-entry"></div>', d = new Date(2027, 0, 1), curM = -1, first = true;
     for (var i = 0; i < 400; i++) {
-      var n = 8 + (i * 7) % 15, amt = 2400 + (i * 137) % 3200;
-      h += '<div class="pv-row"><span>' + (d.getMonth() + 1) + '/' + d.getDate() + '　' + n + ' 趟</span><b>$' + amt.toLocaleString() + '</b></div>';
+      var m = d.getFullYear() * 100 + d.getMonth();
+      if (m !== curM) {
+        curM = m;
+        h += '<div class="history-month"><div class="trip-swipe mrow"><div class="month-body">' +
+          '<div class="month-title">' + d.getFullYear() + '年' + (d.getMonth() + 1) + '月</div>' +
+          '<div class="month-hero"><div class="m-left"><span class="m-tot"><span class="u">NT$</span>' + (86420 - i * 37).toLocaleString() + '</span><span class="m-rate">$412/hr</span></div>' +
+          '<div class="m-pay"><span class="fl-card">刷卡 31,200</span><span class="fl-cash">現金 55,220</span></div></div>' +
+          '<div class="month-meta">26 天 <span class="dot">·</span> 312 趟 <span class="dot">·</span> 1,840 km <span class="dot">·</span> 工作 210h</div></div>' +
+          '<span class="month-caret">' + (first ? '▼' : '▶') + '</span></div></div>';
+      }
+      var n = 8 + (i * 7) % 15, amt = 2400 + (i * 137) % 3200, card = Math.round(amt * 0.4);
+      h += '<div class="history-day"><div class="trip-swipe day-swipe">' +
+        '<div class="hday-num"><b>' + d.getDate() + '</b><small>日</small></div>' +
+        '<div class="hday-body"><div class="hday-hero"><span class="hday-tot"><span class="u">NT$</span>' + amt.toLocaleString() + '</span><span class="hday-rate">$' + (300 + (i * 13) % 200) + '/hr</span></div>' +
+        '<div class="hday-sub"><span class="fl-card">刷卡 ' + card.toLocaleString() + '</span><span class="fl-cash">現金 ' + (amt - card).toLocaleString() + '</span></div></div>' +
+        '<div class="hday-right"><b>' + n + ' 趟</b><small>' + (40 + (i * 11) % 90) + ' km</small></div><span class="day-caret">▶</span></div></div>';
+      first = false;
       d.setDate(d.getDate() - 1);
     }
-    document.getElementById('history-body').innerHTML = '<div style="padding:0 16px">' + h + '</div>';
+    document.getElementById('history-body').innerHTML = h;
   }
   // 跟 v1.1.509 app.js 的 showHistory 一樣：先打開＋骨架，下一幀才畫
   function showHistory() {
     closeAll();
     document.getElementById('history-sheet').style.display = 'flex';
     document.getElementById('sheet-overlay').style.display = 'block';
-    if (window.MaptripMotion) MaptripMotion.handoff(document.getElementById('history-body'), renderHistorySheet, 'list');
+    if (window.MaptripMotion) MaptripMotion.handoff(document.getElementById('history-body'), renderHistorySheet, 'history');
     else renderHistorySheet();
   }
   var _pvP = 'month', _pvV = 'io';
@@ -235,12 +250,14 @@
       var bc = document.querySelector('.bk-acts button.bk-cancel');
       ok(!!bc, '預約卡片有「✕ 取消」');
       var ov = function () { var o = document.getElementById('bk-cancel'); return !!(o && o.style.display !== 'none'); };
-      await tap(bc); await sleep(100);
-      ok(!ov(), '輕點「✕ 取消」不會打開取消視窗');
-      await hold(bc, 1150); await sleep(100);
-      ok(ov(), '按住 1 秒打開取消視窗');
-      try { MaptripBookingCancel.close && MaptripBookingCancel.close(); } catch (_) {}
-      var o2 = document.getElementById('bk-cancel'); if (o2) o2.style.display = 'none';
+      bc.click(); await sleep(100);
+      ok(ov(), '卡片「✕ 取消」一般點一下就打開取消視窗（不用長按）');
+      var okb = document.querySelector('.bk-cx-ok'), before = (MaptripBooking.get(bc.getAttribute('onclick').match(/'([^']+)'/)[1]) || {}).status;
+      var bid = bc.getAttribute('onclick').match(/'([^']+)'/)[1];
+      await tap(okb); await sleep(100);
+      ok(ov() && MaptripBooking.get(bid).status === before && /按住 1 秒確定取消/.test(document.getElementById('toast').textContent), '輕點「確定取消」不會取消，跳提示');
+      await hold(okb, 1150); await sleep(150);
+      ok(MaptripBooking.get(bid).status === 'cancelled' && !ov(), '按住 1 秒「確定取消」才真的取消');
       MaptripBooking.close && MaptripBooking.close();
       // 記帳者的表單「取消」（也叫 .bk-cancel，但不危險）不受影響
       var fake = document.createElement('button'); fake.className = 'bk-cancel'; var hit = 0; fake.onclick = function () { hit++; };
@@ -265,9 +282,9 @@
       closeAll();
       // ③ 骨架
       showHistory();
-      ok(!!document.querySelector('#history-body .mt-skel'), '歷史紀錄：面板一打開先是骨架');
+      ok(!!document.querySelector('#history-body .mt-skel-hist .history-month') && document.querySelectorAll('#history-body .mt-skel-hist .history-day').length === 6, '歷史紀錄：面板一打開先是骨架，排版跟清單一樣（月份卡＋每日列）');
       await sleep(200);
-      ok(!document.querySelector('#history-body .mt-skel') && document.querySelectorAll('#history-body .pv-row').length === 400, '歷史紀錄：下一幀就換成真的清單（400 天）');
+      ok(!document.querySelector('#history-body .mt-skel-hist') && document.querySelectorAll('#history-body .history-day').length === 400, '歷史紀錄：下一幀就換成真的清單（400 天）');
       closeAll(); openFinance();
       ok(!!document.querySelector('#finance-body .mt-skel'), '收支報表：先是骨架');
       await sleep(200);
@@ -288,9 +305,12 @@
       // ④ 開關
       MaptripAutoNav.openSettings(); await sleep(100);
       var sw = document.querySelector('.mt-an .sw[data-master="start"]'), was = sw.classList.contains('on');
-      sw.click(); await sleep(30);
+      sw.click();
       var nsw = document.querySelector('.mt-an .sw[data-master="start"]');
-      ok(nsw.classList.contains('on') !== was && nsw.classList.contains(was ? 'mt-sq-off' : 'mt-sq-on'), '跳轉 App 開關：切換時播壓扁回彈');
+      ok(nsw.classList.contains('on') !== was && nsw.classList.contains(was ? 'mt-sq-off' : 'mt-sq-on'), '跳轉 App 開關：點下去同一瞬間就掛上回彈（不會先跳到終點）');
+      var kf = getComputedStyle(nsw, '::after').animationName;
+      ok(/mtSq(On|Off)/.test(kf), '開關回彈用 transform 動畫（' + kf + '）');
+      await sleep(30);
       nsw.click(); await sleep(30);
       try { document.querySelector('.mt-an.on button:last-child, #mt-an-bd').click(); } catch (_) {}
       // ⑥ 選單
@@ -298,6 +318,12 @@
       var menu = document.getElementById('top-menu');
       var ox = parseFloat(menu.style.getPropertyValue('--mt-ox')), oy = parseFloat(menu.style.getPropertyValue('--mt-oy'));
       ok(menu.classList.contains('mt-grow') && ox > menu.offsetWidth * 0.5 && oy < 0, '☰ 選單從右上角按鈕位置展開（' + ox + ',' + oy + '）');
+      await sleep(400);
+      ok(menu.classList.contains('mt-grow') && getComputedStyle(menu).animationName === 'mtGrow', '展開完不會換回舊的淡入動畫（不閃）');
+      closeTopMenu(); await sleep(30);
+      ok(!menu.classList.contains('mt-grow'), '關掉選單才收回動畫設定');
+      toggleTopMenu(); await sleep(30);
+      ok(menu.classList.contains('mt-grow'), '再開一次一樣從按鈕展開');
       closeTopMenu();
       ok(errs.length === 0, '零錯誤 ' + (errs.length ? JSON.stringify(errs.slice(0, 3)) : ''));
     } catch (e) { fail++; out.push('✗ 測試中斷：' + (e && e.stack || e)); }
