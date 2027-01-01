@@ -204,7 +204,10 @@
         var p = c.el.style.getPropertyValue('--mt-prog'); c = progress(cur); c.set(parseFloat(p) || 0.06); _upJob.c = c;
       }
       if (left === 0) { clearInterval(iv); _upJob = null; if (c.el.isConnected) c.done('✓ 已上傳'); else say('✓ 行程都已上傳到雲端'); return; }
-      c.set(Math.max(0.08, (total - left) / total));
+      // 傳完的天數＝實際進度；傳的途中慢慢往前爬（最多爬到下一天的 85%），不會看起來卡住
+      var real = (total - left) / total, cap = Math.min(0.95, (total - left + 0.85) / total);
+      _upJob.p = Math.max(real, Math.min(cap, (_upJob.p || 0.06) + 0.012));
+      c.set(_upJob.p);
       if (Date.now() - t0 > 20000 || (!i.busy && Date.now() - t0 > 4000 && i.lastTry >= t0 && left >= total)) {
         clearInterval(iv); _upJob = null; c.fail('還沒傳上去，會自動重試');
       }
