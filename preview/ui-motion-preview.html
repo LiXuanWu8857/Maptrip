@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Maptrip UI 動畫預覽（v1.1.509）</title>
+<link rel="stylesheet" href="../css/style.css">
+<style>
+  body{background:#e8eef3;overflow:auto}
+  #pv-main{position:absolute;top:calc(env(safe-area-inset-top,0px) + 60px);left:12px;right:12px;bottom:120px;overflow-y:auto;
+    font:15px/1.45 -apple-system,"PingFang TC",system-ui,sans-serif;color:#202124}
+  .pv-card{background:#fff;border-radius:14px;padding:12px 14px;margin-bottom:10px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+  .pv-card b{display:block;margin-bottom:2px}
+  .pv-card small{color:#5f6368;display:block;margin-bottom:8px}
+  .pv-card button.go{border:0;border-radius:10px;padding:9px 12px;background:#1a73e8;color:#fff;font:inherit;font-weight:600}
+  #pv-bar{position:fixed;left:0;right:0;bottom:0;z-index:65;background:#202124;color:#fff;font:13px/1.45 -apple-system,"PingFang TC",system-ui,sans-serif;
+    padding:8px 12px calc(env(safe-area-inset-bottom,0px) + 8px)}
+  #rec-banner{bottom:calc(env(safe-area-inset-bottom,0px) + 56px)}
+  #pv-sync{position:fixed;left:0;right:0;bottom:0;z-index:40;background:#fff;border-radius:20px 20px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom,0px) + 60px);
+    display:none;flex-direction:column;gap:10px;box-shadow:0 -4px 24px rgba(0,0,0,.15);font:14px/1.5 -apple-system,"PingFang TC",system-ui,sans-serif}
+  #pv-sync.show{display:flex}
+  #pv-sync .sync-hint{color:#5f6368;font-size:.8rem}
+  /* 收支報表：直接用 finance.js 的樣式（這裡只放預覽用到的幾條） */
+  #finance-sheet{position:fixed;bottom:0;left:0;right:0;max-height:82vh;background:#fff;border-radius:20px 20px 0 0;border-top:1px solid rgba(0,0,0,0.08);z-index:31;display:none;
+    flex-direction:column;box-shadow:0 -4px 24px rgba(0,0,0,0.1);padding-bottom:calc(env(safe-area-inset-bottom,0px) + 52px);animation:slideUp .25s ease}
+  #finance-sheet.show{display:flex}
+  .fin-mbar{display:flex;align-items:center;justify-content:center;gap:18px;padding:4px 0 8px}
+  .fin-mbar span{font-size:1rem;font-weight:700;color:#202124;min-width:120px;text-align:center}
+  .fin-tabs{display:flex;gap:8px;padding:0 16px 8px}
+  .fin-tab{flex:1;padding:9px;border:none;border-radius:10px;background:#f1f3f4;color:#5f6368;font-weight:600;font-family:inherit;font-size:.9rem;cursor:pointer}
+  .fin-tab.active{background:#1a73e8;color:#fff}
+  .fin-pseg{display:flex;gap:4px;padding:2px 16px 6px}
+  .fin-ps{flex:1;padding:7px 0;border:none;border-radius:8px;background:#f1f3f4;color:#5f6368;font-weight:600;font-size:.82rem;font-family:inherit;cursor:pointer}
+  .fin-ps.on{background:#1a73e8;color:#fff}
+  #finance-body{overflow-y:auto;flex:1;padding:0 16px 16px;min-height:220px}
+  .pv-row{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #eef0f2;font-size:.9rem}
+  #pv-test{white-space:pre-wrap;font:12px/1.4 ui-monospace,Menlo,monospace}
+  @media (prefers-color-scheme: dark){
+    body{background:#111}.pv-card{background:#1f1f1f;color:#e8eaed}#pv-main{color:#e8eaed}
+    #pv-sync,#finance-sheet{background:#1a1a1a;color:#e8eaed}.fin-ps,.fin-tab{background:#2a2a2a;color:#9aa0a6}.fin-mbar span{color:#e8eaed}
+  }
+</style>
+</head>
+<body>
+<div class="toast" id="toast"></div>
+
+<!-- 頂列（跟 App 一樣的 ☰）-->
+<div id="top-bar">
+  <div id="top-left"><div id="top-date">1/1（五）</div><div id="top-tripcount"><span id="trip-count">12</span> 趟</div></div>
+  <div id="top-actions">
+    <button class="icon-btn" title="重新整理" onclick="toast('（預覽）重新整理')">🔄</button>
+    <button class="icon-btn" onclick="toggleTopMenu()" title="選單">☰</button>
+  </div>
+</div>
+<div id="top-menu" style="display:none">
+  <button data-menu="finance" onclick="closeTopMenu();openFinance()">💰 收支報表</button>
+  <button data-menu="history" onclick="closeTopMenu();showHistory()">📅 歷史行程</button>
+  <button data-menu="settings" onclick="document.getElementById('menu-settings-group').classList.toggle('open')">⚙️ 設定 <span id="settings-chev">▸</span></button>
+  <div id="menu-settings-group">
+    <button onclick="closeTopMenu();openSync()">☁️ 雲端同步</button>
+    <button onclick="closeTopMenu();MaptripAutoNav.openSettings()">🧭 跳轉 App</button>
+  </div>
+</div>
+
+<div id="pv-main">
+  <div class="pv-card"><b>① 長按確認：結束行程</b><small>「已抵達 ✓」要按住 1 秒，底色填滿、小圈圈跑完才結束。輕點只會提示。</small>
+    <button class="go" onclick="pvStartTrip()">開始一趟（假的）</button></div>
+  <div class="pv-card"><b>① 長按確認：取消預約</b><small>預約卡片第二排最右邊的「✕ 取消」（可往左滑）按住 1 秒才會打開取消視窗。</small>
+    <button class="go" onclick="MaptripBooking.open()">打開預約</button></div>
+  <div class="pv-card"><b>② 按鈕變進度條</b><small>雲端同步面板：「☁️ 立即上傳」（假的 3 天待上傳）、「⬇️ 匯出備份」。</small>
+    <button class="go" onclick="openSync()">打開雲端同步</button></div>
+  <div class="pv-card"><b>③ 骨架畫面</b><small>先出灰色格子，清單畫好淡入。這裡故意放 400 天假資料，看得比較清楚。</small>
+    <button class="go" onclick="showHistory()">打開歷史紀錄</button> <button class="go" onclick="openFinance()">打開收支報表</button></div>
+  <div class="pv-card"><b>④ 開關壓扁回彈</b><small>「跳轉 App」設定裡的綠色開關，圓鈕滑過去時會拉長再彈回。</small>
+    <button class="go" onclick="MaptripAutoNav.openSettings()">打開跳轉 App 設定</button></div>
+  <div class="pv-card"><b>⑤ 膠囊滑動</b><small>收支報表上面的「日/週/月/季/年」和「收支/分析」，藍色底滑過去。</small>
+    <button class="go" onclick="openFinance()">打開收支報表</button></div>
+  <div class="pv-card"><b>⑥ 選單從按鈕長出來</b><small>按右上角 ☰，選單從按鈕的位置展開。</small></div>
+  <div class="pv-card" id="pv-test-card" style="display:none"><b>自動測試</b><div id="pv-test">執行中…</div></div>
+</div>
+
+<!-- 記錄中橫幅（跟 App 同一個 id/樣式）-->
+<div id="rec-banner" style="display:none">
+  <div id="rec-dot"></div>
+  <span id="rec-time">12:34</span>
+  <span id="rec-dist">5.2 km</span>
+  <button id="arrive-btn" onclick="endTrip()">已抵達 ✓</button>
+</div>
+
+<!-- 歷史紀錄（跟 App 同一個 id/樣式）-->
+<div id="sheet-overlay" onclick="closeAll()" style="display:none"></div>
+<div id="history-sheet" style="display:none">
+  <div class="sheet-handle"></div>
+  <div class="sheet-header"><span>歷史紀錄</span><button class="sheet-close" onclick="closeAll()">✕</button></div>
+  <div id="history-body"></div>
+</div>
+
+<!-- 收支報表（結構跟 finance.js 一樣）-->
+<div id="finance-sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-header"><span>收支報表</span><button class="sheet-close" onclick="closeAll()">✕</button></div>
+  <div class="fin-pseg">
+    <button id="fin-ps-day" class="fin-ps" onclick="pvPeriod('day')">日</button><button id="fin-ps-week" class="fin-ps" onclick="pvPeriod('week')">週</button><button id="fin-ps-month" class="fin-ps on" onclick="pvPeriod('month')">月</button><button id="fin-ps-quarter" class="fin-ps" onclick="pvPeriod('quarter')">季</button><button id="fin-ps-year" class="fin-ps" onclick="pvPeriod('year')">年</button>
+  </div>
+  <div class="fin-mbar"><span id="fin-period-label">2027 年 1 月</span></div>
+  <div class="fin-tabs"><button id="fin-tab-io" class="fin-tab active" onclick="pvTab('io')">收支</button><button id="fin-tab-an" class="fin-tab" onclick="pvTab('an')">分析</button></div>
+  <div id="finance-body"></div>
+</div>
+
+<!-- 雲端同步面板（按鈕跟 App 一樣由 MaptripOutbox.panelHtml / sync-ui 產生）-->
+<div id="pv-sync"><b>☁️ 雲端同步（預覽）</b><div id="sync-status"></div>
+  <button class="sync-out" style="border-color:rgba(26,115,232,0.3);background:rgba(26,115,232,0.06);color:#1a73e8" onclick="MaptripBackup.exportFile()">⬇️ 匯出備份（存成 JSON 檔）</button>
+  <button class="sync-close" onclick="closeAll()">關閉</button></div>
+
+<div id="pv-bar">預覽（假資料，不會動到你的帳號或行程）。每張卡片一個動畫，照著按就好。</div>
+
+<script>
+  // ---------- App 的幾個全域，換成假的 ----------
+  window.toast = function (m) { var t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove('show'); }, 2200); };
+  try { ['maptrip_bookings', 'mt_outbox'].forEach(function (k) { localStorage.removeItem(k); }); } catch (_) {}
+  window.__pv = { ended: 0, exported: 0 };
+  function endTrip() { __pv.ended++; document.getElementById('rec-banner').style.display = 'none'; toast('✓ 已結束行程（預覽）'); }
+  function pvStartTrip() { closeAll(); document.getElementById('rec-banner').style.display = 'flex'; }
+  window.MaptripBackup = { exportFile: function () { __pv.exported++; toast('備份 2195 趟／109 天（預覽，沒有真的存檔）'); } };
+  function toggleTopMenu() { var m = document.getElementById('top-menu'); m.style.display = m.style.display === 'none' ? 'block' : 'none'; }
+  function closeTopMenu() { var m = document.getElementById('top-menu'); m.style.display = 'none'; document.getElementById('menu-settings-group').classList.remove('open'); }
+  function closeAll() {
+    ['history-sheet'].forEach(function (id) { document.getElementById(id).style.display = 'none'; });
+    document.getElementById('finance-sheet').classList.remove('show');
+    document.getElementById('pv-sync').classList.remove('show');
+    document.getElementById('sheet-overlay').style.display = 'none';
+  }
+  // 歷史清單：400 天假資料（真的 App 是 renderHistorySheet，這裡只畫得像）
+  function renderHistorySheet() {
+    var h = '', d = new Date(2027, 0, 1);
+    for (var i = 0; i < 400; i++) {
+      var n = 8 + (i * 7) % 15, amt = 2400 + (i * 137) % 3200;
+      h += '<div class="pv-row"><span>' + (d.getMonth() + 1) + '/' + d.getDate() + '　' + n + ' 趟</span><b>$' + amt.toLocaleString() + '</b></div>';
+      d.setDate(d.getDate() - 1);
+    }
+    document.getElementById('history-body').innerHTML = '<div style="padding:0 16px">' + h + '</div>';
+  }
+  // 跟 v1.1.509 app.js 的 showHistory 一樣：先打開＋骨架，下一幀才畫
+  function showHistory() {
+    closeAll();
+    document.getElementById('history-sheet').style.display = 'flex';
+    document.getElementById('sheet-overlay').style.display = 'block';
+    if (window.MaptripMotion) MaptripMotion.handoff(document.getElementById('history-body'), renderHistorySheet, 'list');
+    else renderHistorySheet();
+  }
+  var _pvP = 'month', _pvV = 'io';
+  var LBL = { day: '1 月 1 日（五）', week: '12/28 – 1/3', month: '2027 年 1 月', quarter: '2027 第 1 季', year: '2027 年' };
+  function pvRender() {
+    ['day', 'week', 'month', 'quarter', 'year'].forEach(function (k) { document.getElementById('fin-ps-' + k).classList.toggle('on', k === _pvP); });
+    document.getElementById('fin-tab-io').classList.toggle('active', _pvV === 'io');
+    document.getElementById('fin-tab-an').classList.toggle('active', _pvV === 'an');
+    document.getElementById('fin-period-label').textContent = LBL[_pvP];
+    var rows = _pvV === 'io'
+      ? [['營收', '$86,420'], ['支出', '$12,300'], ['淨收入', '$74,120'], ['趟數', '312 趟'], ['油錢', '$6,800']]
+      : [['每小時', '$412'], ['每公里', '$31'], ['平均每趟', '$277'], ['最好的時段', '18–20 點'], ['最常上車', '台北車站']];
+    document.getElementById('finance-body').innerHTML = rows.map(function (r) { return '<div class="pv-row"><span>' + r[0] + '</span><b>' + r[1] + '</b></div>'; }).join('');
+  }
+  function pvPeriod(k) { _pvP = k; pvRender(); }
+  function pvTab(v) { _pvV = v; pvRender(); }
+  // 跟 v1.1.509 finance.js open() 一樣：打開時骨架交棒
+  function openFinance() {
+    closeAll();
+    document.getElementById('finance-sheet').classList.add('show');
+    document.getElementById('sheet-overlay').style.display = 'block';
+    if (window.MaptripMotion) MaptripMotion.handoff(document.getElementById('finance-body'), pvRender, 'report');
+    else pvRender();
+  }
+  function openSync() {
+    closeAll();
+    document.getElementById('sync-status').innerHTML = '已登入　<b>預覽帳號</b>' + MaptripOutbox.panelHtml();
+    document.getElementById('pv-sync').classList.add('show');
+    document.getElementById('sheet-overlay').style.display = 'block';
+  }
+</script>
+<script src="../js/booking.js"></script>
+<script src="../js/booking-cancel.js"></script>
+<script src="../js/autonav.js"></script>
+<script src="../js/cloud-outbox.js"></script>
+<script src="../js/ui-motion.js"></script>
+<script>
+  // 預約假資料（跟 v1.1.508 預覽一樣）
+  (function () {
+    MaptripBooking.clear();
+    var d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1); var T = +d, H = 3600000, D = 86400000;
+    MaptripBooking.save({ id: 'p1', pickupTime: T, name: '陳小姐', phone: '0912345678', status: 'confirmed', confirmedAt: Date.now() - 600000, reminders: [60],
+      pickup: { text: '蘆洲光榮路120巷8弄65號' }, dests: [{ text: '重慶南路一段10號' }] });
+    MaptripBooking.save({ id: 'p2', pickupTime: T + D + 2 * H, name: '林先生', phone: '0987654321', status: 'pending', reminders: [60],
+      pickup: { text: '中山北路二段50號' }, dests: [{ text: '桃園機場第二航廈' }] });
+  })();
+  // 上傳待辦：真的 cloud-outbox.js，上傳換成假的（每天 0.8 秒）；按「立即上傳」之前先卡住（像沒網路）
+  window.__pvAllowUp = false;
+  var FAKE = { '2026-12-29': [{ id: 'a1' }, { id: 'a2' }], '2026-12-30': [{ id: 'b1' }], '2026-12-31': [{ id: 'c1' }, { id: 'c2' }, { id: 'c3' }] };
+  MaptripOutbox.init({
+    canUpload: function () { return __pvAllowUp; },
+    upload: function (day) { return new Promise(function (r) { setTimeout(function () { r((FAKE[day] || []).map(function (t) { return t.id; })); }, 800); }); },
+    localDays: function () { return FAKE; }, localDay: function (d) { return FAKE[d] || []; }
+  });
+  MaptripOutbox.enqueue(Object.keys(FAKE), 'save');
+  var _kick = MaptripOutbox.kick;
+  MaptripOutbox.kick = function (r) { __pvAllowUp = true; return _kick(r); };
+</script>
+<script>
+  // ---------- 自動測試（網址加 ?test=1）----------
+  if (/[?&]test=1/.test(location.search)) (async function () {
+    var out = [], pass = 0, fail = 0;
+    var ok = function (c, m) { (c ? pass++ : fail++); out.push((c ? '✓ ' : '✗ ') + m); };
+    var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    var errs = []; window.addEventListener('error', function (e) { errs.push(String(e.message)); });
+    function pe(el, type, dx) {
+      var r = el.getBoundingClientRect(), x = r.left + r.width / 2 + (dx || 0), y = r.top + r.height / 2;
+      el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, button: 0 }));
+    }
+    async function tap(el) { pe(el, 'pointerdown'); await sleep(60); pe(el, 'pointerup'); el.click(); }
+    async function hold(el, ms) { pe(el, 'pointerdown'); await sleep(ms); pe(el, 'pointerup'); el.click(); }
+    document.getElementById('pv-test-card').style.display = 'block';
+    try {
+      // ① 結束行程
+      pvStartTrip(); var ab = document.getElementById('arrive-btn');
+      await tap(ab); await sleep(100);
+      ok(__pv.ended === 0 && /按住 1 秒結束行程/.test(document.getElementById('toast').textContent), '輕點「已抵達」不會結束，跳提示');
+      pe(ab, 'pointerdown'); await sleep(300); pe(ab, 'pointermove', 30); await sleep(900); pe(ab, 'pointerup'); ab.click();
+      ok(__pv.ended === 0, '按住中手指滑開＝取消，不會結束');
+      pe(ab, 'pointerdown'); await sleep(500);
+      var mid = parseFloat(ab.style.getPropertyValue('--mt-hold'));
+      ok(mid > 0.3 && mid < 0.8 && ab.classList.contains('mt-holding'), '按住一半時進度約一半（' + mid.toFixed(2) + '）');
+      await sleep(650); pe(ab, 'pointerup'); ab.click(); await sleep(50);
+      ok(__pv.ended === 1, '按滿 1 秒才結束行程，而且只結束一次（' + __pv.ended + '）');
+      // ① 取消預約
+      MaptripBooking.open(); await sleep(200);
+      var bc = document.querySelector('.bk-acts button.bk-cancel');
+      ok(!!bc, '預約卡片有「✕ 取消」');
+      var ov = function () { var o = document.getElementById('bk-cancel'); return !!(o && o.style.display !== 'none'); };
+      await tap(bc); await sleep(100);
+      ok(!ov(), '輕點「✕ 取消」不會打開取消視窗');
+      await hold(bc, 1150); await sleep(100);
+      ok(ov(), '按住 1 秒打開取消視窗');
+      try { MaptripBookingCancel.close && MaptripBookingCancel.close(); } catch (_) {}
+      var o2 = document.getElementById('bk-cancel'); if (o2) o2.style.display = 'none';
+      MaptripBooking.close && MaptripBooking.close();
+      // 記帳者的表單「取消」（也叫 .bk-cancel，但不危險）不受影響
+      var fake = document.createElement('button'); fake.className = 'bk-cancel'; var hit = 0; fake.onclick = function () { hit++; };
+      document.body.appendChild(fake); fake.click(); fake.remove();
+      ok(hit === 1, '其他地方的 .bk-cancel（記帳者表單）照常一點就動');
+      // ② 進度條
+      openSync(); await sleep(50);
+      var ex = document.querySelector('#pv-sync button[onclick*="MaptripBackup.exportFile"]');
+      ex.click(); await sleep(30);
+      ok(ex.classList.contains('mt-prog') && __pv.exported === 1, '匯出備份：按了照樣匯出，按鈕變進度條');
+      await sleep(600);
+      ok(/已匯出/.test(ex.textContent) && ex.classList.contains('mt-prog-ok'), '匯出備份：跑完打勾「✓ 已匯出」');
+      await sleep(1900);
+      ok(/匯出備份/.test(ex.textContent) && !ex.classList.contains('mt-prog'), '匯出備份：過 1.8 秒還原原本按鈕');
+      var up = document.querySelector('[data-mt-progress="upload"]');
+      ok(!!up, '上傳待辦有「☁️ 立即上傳」按鈕');
+      up.click(); await sleep(1200);
+      var p1 = parseFloat(up.style.getPropertyValue('--mt-prog'));
+      ok(up.classList.contains('mt-prog') && p1 > 0.2 && p1 < 1, '立即上傳：進度跟著一天一天往前（' + p1.toFixed(2) + '）');
+      await sleep(2500);
+      ok(/已上傳/.test(up.textContent) && MaptripOutbox.info().days.length === 0, '立即上傳：3 天傳完打勾「✓ 已上傳」');
+      closeAll();
+      // ③ 骨架
+      showHistory();
+      ok(!!document.querySelector('#history-body .mt-skel'), '歷史紀錄：面板一打開先是骨架');
+      await sleep(200);
+      ok(!document.querySelector('#history-body .mt-skel') && document.querySelectorAll('#history-body .pv-row').length === 400, '歷史紀錄：下一幀就換成真的清單（400 天）');
+      closeAll(); openFinance();
+      ok(!!document.querySelector('#finance-body .mt-skel'), '收支報表：先是骨架');
+      await sleep(200);
+      ok(!document.querySelector('#finance-body .mt-skel') && /營收/.test(document.getElementById('finance-body').textContent), '收支報表：接著換成內容');
+      // ⑤ 膠囊
+      await sleep(100);
+      var seg = document.querySelector('.fin-pseg'), pill = seg.querySelector('.mt-pill');
+      ok(seg.classList.contains('mt-glide-ready') && !!pill, '收支報表期間列有滑動膠囊');
+      var mb = document.getElementById('fin-ps-month');
+      ok(Math.abs(new DOMMatrix(getComputedStyle(pill).transform).m41 - mb.offsetLeft) < 2 && Math.abs(pill.offsetWidth - mb.offsetWidth) < 2, '膠囊一開始在「月」底下');
+      document.getElementById('fin-ps-year').click(); await sleep(400);
+      var yb = document.getElementById('fin-ps-year');
+      ok(Math.abs(new DOMMatrix(getComputedStyle(pill).transform).m41 - yb.offsetLeft) < 2, '點「年」膠囊滑到「年」底下');
+      document.getElementById('fin-tab-an').click(); await sleep(400);
+      var tp = document.querySelector('.fin-tabs .mt-pill'), an = document.getElementById('fin-tab-an');
+      ok(tp && Math.abs(new DOMMatrix(getComputedStyle(tp).transform).m41 - an.offsetLeft) < 2, '收支/分析分頁膠囊滑到「分析」');
+      closeAll();
+      // ④ 開關
+      MaptripAutoNav.openSettings(); await sleep(100);
+      var sw = document.querySelector('.mt-an .sw[data-master="start"]'), was = sw.classList.contains('on');
+      sw.click(); await sleep(30);
+      var nsw = document.querySelector('.mt-an .sw[data-master="start"]');
+      ok(nsw.classList.contains('on') !== was && nsw.classList.contains(was ? 'mt-sq-off' : 'mt-sq-on'), '跳轉 App 開關：切換時播壓扁回彈');
+      nsw.click(); await sleep(30);
+      try { document.getElementById('mt-an-bd').click(); } catch (_) {}
+      // ⑥ 選單
+      toggleTopMenu(); await sleep(30);
+      var menu = document.getElementById('top-menu');
+      var ox = parseFloat(menu.style.getPropertyValue('--mt-ox')), oy = parseFloat(menu.style.getPropertyValue('--mt-oy'));
+      ok(menu.classList.contains('mt-grow') && ox > menu.offsetWidth * 0.5 && oy < 0, '☰ 選單從右上角按鈕位置展開（' + ox + ',' + oy + '）');
+      closeTopMenu();
+      ok(errs.length === 0, '零錯誤 ' + (errs.length ? JSON.stringify(errs.slice(0, 3)) : ''));
+    } catch (e) { fail++; out.push('✗ 測試中斷：' + (e && e.stack || e)); }
+    out.push(pass + ' 過、' + fail + ' 失敗');
+    document.getElementById('pv-test').textContent = out.join('\n');
+    window.__pvResult = { pass: pass, fail: fail, out: out };
+  })();
+</script>
+</body>
+</html>
