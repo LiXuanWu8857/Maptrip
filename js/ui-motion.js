@@ -1,22 +1,22 @@
 // ===== UI 動畫（MaptripMotion，v1.1.509）=====
 // 2027-01-01 使用者看了「10 High Craft Transitions」影片，挑 6 個放進 Maptrip（開車用得到的）：
-//   ① 長按確認：「已抵達 ✓」（結束行程）、取消預約視窗填完原因後的「確定取消」要按住 1 秒、圈圈跑滿才生效（防誤觸）
+//   ① 長按確認：「已抵達 ✓」（結束行程）、取消預約視窗填完原因後的「確定取消」要按住 0.5 秒、圈圈跑滿才生效（防誤觸；1/1 使用者把 1 秒改成 0.5 秒）
 //   ② 按鈕變進度條：雲端同步面板「⬇️ 匯出備份」「☁️ 立即上傳」按下後按鈕本身變進度條，完成打勾
 //   ③ 骨架畫面：開「歷史紀錄」「收支報表」時先出灰色骨架，資料畫好再淡入
 //   ④ 開關壓扁回彈：「跳轉 App」設定裡的開關，圓鈕滑過去時會拉長再回彈
 //   ⑤ 膠囊滑動：收支報表「日/週/月/季/年」「收支/分析」選取底色平滑滑過去
-//   ⑥ 選單從按鈕長出來：「☰」選單從右上角按鈕的位置展開
+//   ⑥ 選單從按鈕長出來：「☰」選單從右上角按鈕的位置展開，收回時縮回按鈕
 // 原則：只加視覺，不改原本功能的邏輯（長按只是擋住「沒按滿」的點擊，按滿後照樣呼叫原本 onclick）；
 //       系統開「減少動態效果」時不播動畫（長按仍要按滿，只是不跑動畫）。
 // 對外：MaptripMotion.handoff(el, fn)、progress(btn)、holdMs、_state（測試用）。
 (function () {
   'use strict';
 
-  var HOLD_MS = 1000;
+  var HOLD_MS = 500;
   // 長按確認的目標（危險動作）。使用者 1/1 看預覽：取消預約的長按放在「填完備注的確認取消」上，
   // 卡片上的「✕ 取消」維持一般點擊（打開取消視窗）。
   var HOLD_SEL = '#arrive-btn, .bk-cx-ok';
-  function holdHint(el) { return el.id === 'arrive-btn' ? '按住 1 秒結束行程' : el.classList.contains('bk-cx-ok') ? '按住 1 秒確定取消' : '按住 1 秒確認'; }
+  function holdHint(el) { return el.id === 'arrive-btn' ? '按住 0.5 秒結束行程' : el.classList.contains('bk-cx-ok') ? '按住 0.5 秒確定取消' : '按住 0.5 秒確認'; }
   var MOVE_CANCEL_PX = 12;
 
   function reduced() {
@@ -78,8 +78,12 @@
     '#top-menu.mt-grow{animation:mtGrow .22s cubic-bezier(.2,.8,.2,1)}' +
     '@keyframes mtGrow{from{clip-path:circle(0 at var(--mt-ox,90%) var(--mt-oy,0));opacity:.4}' +
       'to{clip-path:circle(150% at var(--mt-ox,90%) var(--mt-oy,0));opacity:1}}' +
+    // 收回：App 的 closeTopMenu 直接 display:none，所以拿一份「複本」在原位縮回按鈕（不碰真的選單狀態）
+    '#top-menu.mt-shrink{animation:mtShrink .18s cubic-bezier(.4,0,1,1) forwards;pointer-events:none}' +
+    '@keyframes mtShrink{from{clip-path:circle(150% at var(--mt-ox,90%) var(--mt-oy,0));opacity:1}' +
+      'to{clip-path:circle(0 at var(--mt-ox,90%) var(--mt-oy,0));opacity:.3}}' +
     '@media (prefers-reduced-motion: reduce){' +
-      '.mt-hold.mt-holding{transform:none}.mt-hold.mt-nudge,.mt-prog .mt-prog-lbl,.mt-fade-in,#top-menu.mt-grow,' +
+      '.mt-hold.mt-holding{transform:none}#top-menu.mt-shrink{display:none!important}.mt-hold.mt-nudge,.mt-prog .mt-prog-lbl,.mt-fade-in,#top-menu.mt-grow,' +
       '.mt-an .sw.mt-sq-on,.mt-an .sw.mt-sq-off,.mt-an .sw.mt-sq-on::after,.mt-an .sw.mt-sq-off::after{animation:none!important}' +
       '.mt-skel-b{animation:none}.mt-glide>.mt-pill,.mt-prog::before{transition:none}}';
 
@@ -143,7 +147,7 @@
   }
   function onUp(e) {
     var h = _hold; if (!h) return;
-    var short = Date.now() - h.t0 < 350;
+    var short = Date.now() - h.t0 < 250;
     var el = h.el;
     endHold(false);
     if (e.type === 'pointerup' && short) nudge(el);
@@ -340,30 +344,67 @@
   }
 
   // ================= ⑥ 選單從按鈕長出來 =================
+  var _ghost = null;
   function watchMenu() {
     var menu = document.getElementById('top-menu'); if (!menu || menu._mtGrow) return;
     menu._mtGrow = true;
     var wasOpen = menu.style.display !== 'none';
+    var obs;
     try {
-      new MutationObserver(function () {
+      obs = new MutationObserver(function (recs) {
         var open = menu.style.display !== 'none';
         if (open && !wasOpen) grow(menu);
-        if (!open && wasOpen) menu.classList.remove('mt-grow');   // 關了才拿掉（開著拿掉會重播舊的淡入＝閃一下）
+        if (!open && wasOpen) {
+          // closeTopMenu 同一輪也收合了「設定」子群組 → 看舊值，複本照關之前的樣子
+          var grpWasOpen = recs.some(function (r) { return r.target.id === 'menu-settings-group' && /\bopen\b/.test(r.oldValue || ''); });
+          shrink(menu, grpWasOpen, obs);
+          menu.classList.remove('mt-grow');   // 關了才拿掉（開著拿掉會重播舊的淡入＝閃一下）
+        }
         wasOpen = open;
-      }).observe(menu, { attributes: true, attributeFilter: ['style'] });
+      });
+      obs.observe(menu, { attributes: true, attributeFilter: ['style'] });
+      var g = document.getElementById('menu-settings-group');
+      if (g) obs.observe(g, { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
     } catch (e) {}
   }
-  function grow(menu) {
-    if (reduced()) return;
-    menu.classList.remove('mt-grow');
+  function origin(menu) {
     var btn = document.querySelector('#top-actions button[onclick*="toggleTopMenu"]');
     var mr = menu.getBoundingClientRect();
-    if (btn && mr.width) {
-      var br = btn.getBoundingClientRect();
-      menu.style.setProperty('--mt-ox', Math.round(br.left + br.width / 2 - mr.left) + 'px');
-      menu.style.setProperty('--mt-oy', Math.round(br.top + br.height / 2 - mr.top) + 'px');
-    }
+    if (!btn || !mr.width) return null;
+    var br = btn.getBoundingClientRect();
+    return { mr: mr, ox: Math.round(br.left + br.width / 2 - mr.left), oy: Math.round(br.top + br.height / 2 - mr.top) };
+  }
+  function grow(menu) {
+    if (_ghost) { _ghost.remove(); _ghost = null; }
+    if (reduced()) return;
+    menu.classList.remove('mt-grow');
+    var o = origin(menu);
+    if (o) { menu.style.setProperty('--mt-ox', o.ox + 'px'); menu.style.setProperty('--mt-oy', o.oy + 'px'); }
     menu.classList.add('mt-grow');
+  }
+  // 收回動畫：真的選單已經 display:none（App 的狀態不動），在原位放一份不能點的複本縮回 ☰
+  function shrink(menu, grpWasOpen, obs) {
+    if (reduced()) return;
+    if (_ghost) { _ghost.remove(); _ghost = null; }
+    var g = document.getElementById('menu-settings-group');
+    menu.style.display = 'block';
+    if (grpWasOpen && g) g.classList.add('open');
+    var o = origin(menu), st = menu.scrollTop;
+    var ghost = o ? menu.cloneNode(true) : null;
+    if (grpWasOpen && g) g.classList.remove('open');
+    menu.style.display = 'none';
+    try { obs && obs.takeRecords(); } catch (e) {}   // 上面自己改的不算
+    if (!ghost) return;
+    ghost.querySelectorAll('[id]').forEach(function (n) { n.removeAttribute('id'); });   // 根節點保留 id＝沿用 #top-menu 樣式；它排在後面，getElementById 仍拿到真的
+    ghost.classList.remove('mt-grow');
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.cssText = 'display:block;position:fixed;margin:0;right:auto;bottom:auto;top:' + o.mr.top + 'px;left:' + o.mr.left + 'px;width:' + o.mr.width + 'px;height:' + o.mr.height + 'px;' +
+      '--mt-ox:' + o.ox + 'px;--mt-oy:' + o.oy + 'px';
+    ghost.classList.add('mt-shrink');
+    document.body.appendChild(ghost);
+    ghost.scrollTop = st;
+    _ghost = ghost;
+    setTimeout(function () { if (_ghost === ghost) _ghost = null; ghost.remove(); }, 220);
   }
 
   // ================= 安裝 =================
