@@ -8,13 +8,13 @@
 - **Capacitor 6 hybrid App**：iOS 原生殼（WKWebView）遠端載入 GitHub Pages 網頁
   `https://lixuanwu8857.github.io/Maptrip/`。改網頁 code 不用重新打包 App。
   - **v1.1.509 UI 動畫 6 項（使用者看 FB「10 High Craft Transitions」影片挑的）**：新模組 `js/ui-motion.js`（MaptripMotion，自帶 CSS）。
-    ① 長按確認：`#arrive-btn`（已抵達＝結束行程）、預約卡片 `.bk-acts button.bk-cancel` 要按住 1 秒（底色填滿＋小圈圈），capture 階段擋掉沒按滿的 click，
+    ① 長按確認：`#arrive-btn`（已抵達＝結束行程）、取消預約視窗的「確定取消」`.bk-cx-ok`（使用者 1/1 指定放這裡，卡片「✕ 取消」維持一般點擊）要按住 1 秒（底色填滿＋小圈圈），capture 階段擋掉沒按滿的 click，
     按滿才 `el.click()` 走原本 onclick；手指移動 >12px（在捲動）取消；短按跳 toast 提示。動態島/URL 結束不受影響。
     ② 按鈕變進度條：`MaptripMotion.progress(btn)`；同步面板「⬇️ 匯出備份」、`cloud-outbox panelHtml` 的「☁️ 立即上傳」（原「立即重試」連結改按鈕，`data-mt-progress="upload"`，看 `MaptripOutbox.info().days` 剩幾天）。
-    ③ 骨架畫面：`MaptripMotion.handoff(el, fn)`——`showHistory` 改成先顯示面板＋骨架、下一幀才 `renderHistorySheet`；`finance.open` 同理（只有打開那次，切期間不變）。
-    ④ 開關壓扁回彈：autonav 設定 `.mt-an .sw`（點了整個重畫 → 找同 data-master/data-app 的新按鈕播 keyframes）。
+    ③ 骨架畫面：`MaptripMotion.handoff(el, fn, kind)`——`showHistory` 改成先顯示面板＋骨架（kind='history'＝沿用歷史清單排版：月份卡＋每日列同 class、字換灰條）、下一幀才 `renderHistorySheet`；`finance.open` 同理（只有打開那次，切期間不變）。
+    ④ 開關壓扁回彈：autonav 設定 `.mt-an .sw`（點了整個重畫 → document 冒泡階段同一事件內找同 data-master/data-app 的新按鈕掛 keyframes，只動 transform；用 setTimeout 會先畫一幀終點＝卡）。
     ⑤ 膠囊滑動：收支報表 `.fin-pseg`、`.fin-tabs` 插 `.mt-pill`，MutationObserver 看 class 變化移動。
-    ⑥ 選單從按鈕長出來：`#top-menu` display 變 block 時從 ☰ 位置用 clip-path 展開（不改 getBoundingClientRect，`_menuHitBtn` 座標判斷不受影響）。
+    ⑥ 選單從按鈕長出來：`#top-menu` display 變 block 時從 ☰ 位置用 clip-path 展開（不改 getBoundingClientRect，`_menuHitBtn` 座標判斷不受影響）。`mt-grow` 關選單才拿掉——開著拿掉會重播原本的 menuFadeIn＝閃一下。
     全部尊重 prefers-reduced-motion。預覽頁在分支 claude/ui-motion-preview（preview/ui-motion-preview.html）。
   - **v1.1.508 預約可取消＋取消原因（使用者要求，原因非必填）**：預約卡片次要列加「✕ 取消」（跟直接完成一樣，跑這筆中隱藏）→
     新模組 `js/booking-cancel.js`（MaptripBookingCancel）底部彈窗：顯示時間/客人/上車點、快速原因（客人臨時取消/改期/聯絡不上/已改派他人）＋自由輸入（最多 200 字）。

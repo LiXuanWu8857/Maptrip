@@ -1,6 +1,6 @@
 // ===== UI 動畫（MaptripMotion，v1.1.509）=====
 // 2027-01-01 使用者看了「10 High Craft Transitions」影片，挑 6 個放進 Maptrip（開車用得到的）：
-//   ① 長按確認：「已抵達 ✓」（結束行程）、預約卡片「✕ 取消」要按住 1 秒、圈圈跑滿才生效（防誤觸）
+//   ① 長按確認：「已抵達 ✓」（結束行程）、取消預約視窗填完原因後的「確定取消」要按住 1 秒、圈圈跑滿才生效（防誤觸）
 //   ② 按鈕變進度條：雲端同步面板「⬇️ 匯出備份」「☁️ 立即上傳」按下後按鈕本身變進度條，完成打勾
 //   ③ 骨架畫面：開「歷史紀錄」「收支報表」時先出灰色骨架，資料畫好再淡入
 //   ④ 開關壓扁回彈：「跳轉 App」設定裡的開關，圓鈕滑過去時會拉長再回彈
@@ -13,9 +13,10 @@
   'use strict';
 
   var HOLD_MS = 1000;
-  // 長按確認的目標（危險動作）。bookkeeper 也有 .bk-cancel（表單取消鈕）＝不危險，所以限定預約卡片的動作列。
-  var HOLD_SEL = '#arrive-btn, .bk-acts button.bk-cancel';
-  var HOLD_HINT = { 'arrive-btn': '按住 1 秒結束行程' };
+  // 長按確認的目標（危險動作）。使用者 1/1 看預覽：取消預約的長按放在「填完備注的確認取消」上，
+  // 卡片上的「✕ 取消」維持一般點擊（打開取消視窗）。
+  var HOLD_SEL = '#arrive-btn, .bk-cx-ok';
+  function holdHint(el) { return el.id === 'arrive-btn' ? '按住 1 秒結束行程' : el.classList.contains('bk-cx-ok') ? '按住 1 秒確定取消' : '按住 1 秒確認'; }
   var MOVE_CANCEL_PX = 12;
 
   function reduced() {
@@ -46,7 +47,7 @@
     '.mt-prog.mt-prog-ok .mt-prog-lbl{animation:mtPop .3s ease}' +
     '@keyframes mtPop{0%{transform:scale(.7);opacity:0}70%{transform:scale(1.08);opacity:1}100%{transform:scale(1)}}' +
     // ③ 骨架畫面
-    '.mt-skel{padding:12px 16px}' +
+    '.mt-skel{padding:12px 16px}.mt-skel-hist{pointer-events:none}.mt-skel-hist .month-caret,.mt-skel-hist .day-caret{opacity:.3}' +
     '.mt-skel-row{display:flex;align-items:center;gap:12px;padding:10px 0}' +
     '.mt-skel-b{border-radius:8px;background:linear-gradient(90deg,rgba(127,127,127,.14) 25%,rgba(127,127,127,.26) 45%,rgba(127,127,127,.14) 65%);background-size:300% 100%;animation:mtShimmer 1.2s linear infinite}' +
     '.mt-skel-dot{width:36px;height:36px;border-radius:10px;flex:none}' +
@@ -57,12 +58,15 @@
     '.mt-fade-in{animation:mtFadeIn .22s ease}' +
     '@keyframes mtFadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}' +
     // ④ 開關壓扁回彈（autonav 設定的 .sw；點了會整個重畫，所以用 keyframes 從舊位置播到新位置）
-    '.mt-an .sw.mt-sq-on::after{animation:mtSqOn .34s cubic-bezier(.3,1.4,.5,1)}' +
-    '.mt-an .sw.mt-sq-off::after{animation:mtSqOff .34s cubic-bezier(.3,1.4,.5,1)}' +
-    '.mt-an .sw.mt-sq-on,.mt-an .sw.mt-sq-off{animation:mtSqBody .3s ease}' +
-    '@keyframes mtSqOn{0%{left:3px;width:21px}45%{left:3px;width:30px}100%{left:22px;width:21px}}' +
-    '@keyframes mtSqOff{0%{left:22px;width:21px}45%{left:13px;width:30px}100%{left:3px;width:21px}}' +
-    '@keyframes mtSqBody{0%{transform:scale(1,1)}35%{transform:scale(1.06,.9)}100%{transform:scale(1,1)}}' +
+    // 1/1 使用者嫌不夠順：改動 transform（不動 left/width，手機上不掉幀），並在重畫的同一幀掛上（不會先閃到終點）
+    '.mt-an .sw.mt-sq-on::after,.mt-an .sw.mt-sq-off::after{will-change:transform}' +
+    '.mt-an .sw.mt-sq-on::after{animation:mtSqOn .46s cubic-bezier(.22,1,.36,1) both}' +
+    '.mt-an .sw.mt-sq-off::after{animation:mtSqOff .46s cubic-bezier(.22,1,.36,1) both}' +
+    '.mt-an .sw.mt-sq-on{animation:mtSqBgOn .3s ease both}.mt-an .sw.mt-sq-off{animation:mtSqBgOff .3s ease both}' +
+    '@keyframes mtSqOn{0%{transform:translateX(-19px) scaleX(1)}35%{transform:translateX(-10px) scaleX(1.38)}72%{transform:translateX(1px) scaleX(.94)}100%{transform:translateX(0) scaleX(1)}}' +
+    '@keyframes mtSqOff{0%{transform:translateX(19px) scaleX(1)}35%{transform:translateX(10px) scaleX(1.38)}72%{transform:translateX(-1px) scaleX(.94)}100%{transform:translateX(0) scaleX(1)}}' +
+    '@keyframes mtSqBgOn{from{background:#c7ccd1}to{background:#34a853}}' +
+    '@keyframes mtSqBgOff{from{background:#34a853}to{background:#c7ccd1}}' +
     // ⑤ 膠囊滑動（收支報表期間/分頁）：容器變成一條灰色軌道，藍色膠囊在底下滑
     '.mt-glide{position:relative;isolation:isolate}' +
     '.mt-glide>.mt-pill{position:absolute;top:0;left:0;height:0;border-radius:8px;background:#1a73e8;z-index:0;pointer-events:none;' +
@@ -147,7 +151,7 @@
   function nudge(el) {
     el.classList.remove('mt-nudge'); void el.offsetWidth; el.classList.add('mt-nudge');
     setTimeout(function () { el.classList.remove('mt-nudge'); }, 400);
-    say(HOLD_HINT[el.id] || '按住 1 秒確認');
+    say(holdHint(el));
   }
   // 沒按滿的 click 一律擋掉（capture 階段，比 onclick 屬性早）
   function onClick(e) {
@@ -222,7 +226,23 @@
   }
 
   // ================= ③ 骨架畫面 =================
+  function bar(w, h) { return '<span class="mt-skel-b" style="display:inline-block;width:' + w + ';height:' + h + 'px;vertical-align:middle"></span>'; }
+  // 歷史紀錄的骨架：沿用清單本來的排版（月份卡＋每日列，同樣的 class），只是字換成灰條
+  function historySkeleton() {
+    var h = '<div class="history-month"><div class="trip-swipe mrow"><div class="month-body">' +
+      '<div class="month-title">' + bar('86px', 15) + '</div>' +
+      '<div class="month-hero"><div class="m-left">' + bar('120px', 24) + '</div><div class="m-pay">' + bar('70px', 11) + ' ' + bar('70px', 11) + '</div></div>' +
+      '<div class="month-meta">' + bar('62%', 10) + '</div></div><span class="month-caret">▼</span></div></div>';
+    for (var i = 0; i < 6; i++) {
+      h += '<div class="history-day"><div class="trip-swipe day-swipe">' +
+        '<div class="hday-num">' + bar('22px', 18) + '</div>' +
+        '<div class="hday-body"><div class="hday-hero">' + bar('92px', 17) + '</div><div class="hday-sub">' + bar('58px', 10) + ' ' + bar('58px', 10) + '</div></div>' +
+        '<div class="hday-right">' + bar('34px', 13) + '</div><span class="day-caret">▶</span></div></div>';
+    }
+    return '<div class="mt-skel-hist" aria-busy="true" aria-label="載入中">' + h + '</div>';
+  }
   function skeletonHtml(kind) {
+    if (kind === 'history') return historySkeleton();
     var rows = '';
     for (var i = 0; i < 6; i++) {
       rows += '<div class="mt-skel-row"><div class="mt-skel-b mt-skel-dot"></div>' +
@@ -239,7 +259,7 @@
     var ran = false;
     function go() {
       if (ran) return; ran = true;
-      try { fn(); } catch (e) { try { console.error(e); } catch (_) {} if (el.querySelector('.mt-skel')) el.innerHTML = ''; return; }
+      try { fn(); } catch (e) { try { console.error(e); } catch (_) {} if (el.querySelector('.mt-skel, .mt-skel-hist')) el.innerHTML = ''; return; }
       if (!reduced()) { void el.offsetWidth; el.classList.add('mt-fade-in'); setTimeout(function () { el.classList.remove('mt-fade-in'); }, 300); }
     }
     raf(function () { setTimeout(go, 0); });
@@ -256,16 +276,18 @@
     var b = e.target && e.target.closest ? e.target.closest('.mt-an .sw') : null; if (!b) return;
     var sig = swSig(b), wasOn = b.classList.contains('on');
     if (!sig) return;
-    setTimeout(function () {                       // autonav 點了會整個重畫 → 找新的那顆播
+    // autonav 在面板上的 click（冒泡）會整個重畫 → 等它跑完（document 冒泡，同一個事件、還沒畫到螢幕）
+    // 再找新的那顆掛動畫；不用 setTimeout，否則會先畫一幀終點再跳回起點＝看起來卡
+    document.addEventListener('click', function after() {
       var nb = null, all = document.querySelectorAll('.mt-an .sw');
       for (var i = 0; i < all.length; i++) if (swSig(all[i]) === sig) { nb = all[i]; break; }
-      if (!nb) nb = b;
+      if (!nb) return;
       var isOn = nb.classList.contains('on');
       if (isOn === wasOn) return;
       nb.classList.remove('mt-sq-on', 'mt-sq-off'); void nb.offsetWidth;
       nb.classList.add(isOn ? 'mt-sq-on' : 'mt-sq-off');
-      setTimeout(function () { nb.classList.remove('mt-sq-on', 'mt-sq-off'); }, 400);
-    }, 0);
+      setTimeout(function () { nb.classList.remove('mt-sq-on', 'mt-sq-off'); }, 500);
+    }, { once: true });
   }
 
   // ================= ⑤ 膠囊滑動 =================
@@ -326,12 +348,14 @@
       new MutationObserver(function () {
         var open = menu.style.display !== 'none';
         if (open && !wasOpen) grow(menu);
+        if (!open && wasOpen) menu.classList.remove('mt-grow');   // 關了才拿掉（開著拿掉會重播舊的淡入＝閃一下）
         wasOpen = open;
       }).observe(menu, { attributes: true, attributeFilter: ['style'] });
     } catch (e) {}
   }
   function grow(menu) {
     if (reduced()) return;
+    menu.classList.remove('mt-grow');
     var btn = document.querySelector('#top-actions button[onclick*="toggleTopMenu"]');
     var mr = menu.getBoundingClientRect();
     if (btn && mr.width) {
@@ -339,8 +363,7 @@
       menu.style.setProperty('--mt-ox', Math.round(br.left + br.width / 2 - mr.left) + 'px');
       menu.style.setProperty('--mt-oy', Math.round(br.top + br.height / 2 - mr.top) + 'px');
     }
-    menu.classList.remove('mt-grow'); void menu.offsetWidth; menu.classList.add('mt-grow');
-    setTimeout(function () { menu.classList.remove('mt-grow'); }, 260);
+    menu.classList.add('mt-grow');
   }
 
   // ================= 安裝 =================
