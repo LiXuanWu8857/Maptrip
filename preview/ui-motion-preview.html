@@ -63,9 +63,9 @@
 </div>
 
 <div id="pv-main">
-  <div class="pv-card"><b>① 長按確認：結束行程</b><small>「已抵達 ✓」要按住 1 秒，底色填滿、小圈圈跑完才結束。輕點只會提示。</small>
+  <div class="pv-card"><b>① 長按確認：結束行程</b><small>「已抵達 ✓」要按住 0.5 秒，底色填滿、小圈圈跑完才結束。輕點只會提示。</small>
     <button class="go" onclick="pvStartTrip()">開始一趟（假的）</button></div>
-  <div class="pv-card"><b>① 長按確認：取消預約</b><small>按卡片上的「✕ 取消」（第二排最右邊，可往左滑）打開取消視窗，填好原因後「確定取消」要按住 1 秒。</small>
+  <div class="pv-card"><b>① 長按確認：取消預約</b><small>按卡片上的「✕ 取消」（第二排最右邊，可往左滑）打開取消視窗，填好原因後「確定取消」要按住 0.5 秒。</small>
     <button class="go" onclick="MaptripBooking.open()">打開預約</button></div>
   <div class="pv-card"><b>② 按鈕變進度條</b><small>雲端同步面板：「☁️ 立即上傳」（假的 3 天待上傳）、「⬇️ 匯出備份」。</small>
     <button class="go" onclick="openSync()">打開雲端同步</button></div>
@@ -242,14 +242,14 @@
       // ① 結束行程
       pvStartTrip(); var ab = document.getElementById('arrive-btn');
       await tap(ab); await sleep(100);
-      ok(__pv.ended === 0 && /按住 1 秒結束行程/.test(document.getElementById('toast').textContent), '輕點「已抵達」不會結束，跳提示');
-      pe(ab, 'pointerdown'); await sleep(300); pe(ab, 'pointermove', 30); await sleep(900); pe(ab, 'pointerup'); ab.click();
+      ok(__pv.ended === 0 && /按住 0.5 秒結束行程/.test(document.getElementById('toast').textContent), '輕點「已抵達」不會結束，跳提示');
+      pe(ab, 'pointerdown'); await sleep(150); pe(ab, 'pointermove', 30); await sleep(500); pe(ab, 'pointerup'); ab.click();
       ok(__pv.ended === 0, '按住中手指滑開＝取消，不會結束');
-      pe(ab, 'pointerdown'); await sleep(500);
+      pe(ab, 'pointerdown'); await sleep(250);
       var mid = parseFloat(ab.style.getPropertyValue('--mt-hold'));
       ok(mid > 0.3 && mid < 0.8 && ab.classList.contains('mt-holding'), '按住一半時進度約一半（' + mid.toFixed(2) + '）');
-      await sleep(650); pe(ab, 'pointerup'); ab.click(); await sleep(50);
-      ok(__pv.ended === 1, '按滿 1 秒才結束行程，而且只結束一次（' + __pv.ended + '）');
+      await sleep(350); pe(ab, 'pointerup'); ab.click(); await sleep(50);
+      ok(__pv.ended === 1, '按滿 0.5 秒才結束行程，而且只結束一次（' + __pv.ended + '）');
       // ① 取消預約
       MaptripBooking.open(); await sleep(200);
       var bc = document.querySelector('.bk-acts button.bk-cancel');
@@ -260,9 +260,9 @@
       var okb = document.querySelector('.bk-cx-ok'), before = (MaptripBooking.get(bc.getAttribute('onclick').match(/'([^']+)'/)[1]) || {}).status;
       var bid = bc.getAttribute('onclick').match(/'([^']+)'/)[1];
       await tap(okb); await sleep(100);
-      ok(ov() && MaptripBooking.get(bid).status === before && /按住 1 秒確定取消/.test(document.getElementById('toast').textContent), '輕點「確定取消」不會取消，跳提示');
-      await hold(okb, 1150); await sleep(150);
-      ok(MaptripBooking.get(bid).status === 'cancelled' && !ov(), '按住 1 秒「確定取消」才真的取消');
+      ok(ov() && MaptripBooking.get(bid).status === before && /按住 0.5 秒確定取消/.test(document.getElementById('toast').textContent), '輕點「確定取消」不會取消，跳提示');
+      await hold(okb, 650); await sleep(150);
+      ok(MaptripBooking.get(bid).status === 'cancelled' && !ov(), '按住 0.5 秒「確定取消」才真的取消');
       MaptripBooking.close && MaptripBooking.close();
       // 記帳者的表單「取消」（也叫 .bk-cancel，但不危險）不受影響
       var fake = document.createElement('button'); fake.className = 'bk-cancel'; var hit = 0; fake.onclick = function () { hit++; };
@@ -325,10 +325,20 @@
       ok(menu.classList.contains('mt-grow') && ox > menu.offsetWidth * 0.5 && oy < 0, '☰ 選單從右上角按鈕位置展開（' + ox + ',' + oy + '）');
       await sleep(400);
       ok(menu.classList.contains('mt-grow') && getComputedStyle(menu).animationName === 'mtGrow', '展開完不會換回舊的淡入動畫（不閃）');
+      document.getElementById('menu-settings-group').classList.add('open');
       closeTopMenu(); await sleep(30);
       ok(!menu.classList.contains('mt-grow'), '關掉選單才收回動畫設定');
+      var gh = document.querySelectorAll('#top-menu.mt-shrink');
+      ok(menu.style.display === 'none' && gh.length === 1 && gh[0] !== menu && getComputedStyle(gh[0]).animationName === 'mtShrink' && getComputedStyle(gh[0]).pointerEvents === 'none',
+        '收回時有縮回按鈕的動畫（真的選單已關、複本不能點）');
+      ok(document.getElementById('top-menu') === menu && !gh[0].querySelector('[id]'), '複本不搶真選單的 id');
+      ok(gh[0].querySelector('.open') != null, '設定展開中收回：複本照展開的樣子縮回');
+      await sleep(300);
+      ok(!document.querySelector('#top-menu.mt-shrink'), '0.2 秒後複本自己移除');
       toggleTopMenu(); await sleep(30);
       ok(menu.classList.contains('mt-grow'), '再開一次一樣從按鈕展開');
+      closeTopMenu(); await sleep(50); toggleTopMenu(); await sleep(30);
+      ok(menu.style.display === 'block' && !document.querySelector('#top-menu.mt-shrink'), '收回途中馬上再開：正常打開、複本清掉');
       closeTopMenu();
       ok(errs.length === 0, '零錯誤 ' + (errs.length ? JSON.stringify(errs.slice(0, 3)) : ''));
     } catch (e) { fail++; out.push('✗ 測試中斷：' + (e && e.stack || e)); }
